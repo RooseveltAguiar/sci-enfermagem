@@ -124,6 +124,16 @@ void main() {
       await tester.tap(find.text('Confirmar'));
       await tester.pumpAndSettle();
 
+      expect(find.text('Usuário criado com sucesso'), findsOneWidget);
+      expect(find.text('SenhaTemp123!'), findsOneWidget);
+      expect(
+        find.textContaining('exibida uma única vez'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Entendi, já anotei'));
+      await tester.pumpAndSettle();
+
       verify(() => mockController.criarUsuario(
             cpf: '529.982.247-25',
             nome: 'Ana Cláudia Santos Rodrigues',

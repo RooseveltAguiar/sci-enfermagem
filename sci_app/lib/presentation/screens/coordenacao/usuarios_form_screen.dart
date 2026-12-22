@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../data/models/usuario_model.dart';
@@ -125,19 +126,70 @@ class _UsuariosFormScreenState extends ConsumerState<UsuariosFormScreen> {
       );
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Usuário criado! Senha temporária: ${res['senha_temporaria']}',
+      setState(() => _isLoading = false);
+      final senhaTemporaria = res['senha_temporaria']?.toString() ?? '';
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.check_circle_outline, color: Color(0xFF1B6B45)),
+              SizedBox(width: 8),
+              Expanded(child: Text('Usuário criado com sucesso')),
+            ],
           ),
-          duration: const Duration(seconds: 10),
-          action: SnackBarAction(
-            label: 'OK',
-            onPressed: () {},
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Anote ou copie esta senha temporária agora. Por segurança, ela é exibida uma única vez e não será mostrada novamente.',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.grey.shade300),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SelectableText(
+                        senhaTemporaria,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.copy),
+                      tooltip: 'Copiar senha temporária',
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: senhaTemporaria));
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Entendi, já anotei'),
+            ),
+          ],
         ),
       );
-      context.pop();
+      if (mounted && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

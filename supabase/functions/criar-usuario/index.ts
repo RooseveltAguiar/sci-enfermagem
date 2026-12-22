@@ -84,18 +84,33 @@ serve(async (req: Request) => {
       );
     }
 
-    const emailFinal =
+    // Coordenação não é criada pelo app (regra de fn_criar_perfil_usuario)
+    const perfisValidos = ["aluno", "supervisor", "professor"];
+    if (!perfisValidos.includes(String(perfil))) {
+      return new Response(
+        JSON.stringify({ error: "Perfil inválido." }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // Login do app é sempre {CPF}@sci.uece.br. O e-mail informado pela
+    // coordenação é só contato e fica em public.usuarios.email.
+    const emailAuth = `${cpfDigits}@sci.uece.br`;
+    const emailContato =
       email && String(email).trim().length > 0
-        ? String(email).trim()
-        : `${cpfDigits}@sci.uece.br`;
+        ? String(email).trim().toLowerCase()
+        : emailAuth;
 
     // 3. Gerar senha temporária automaticamente
-    const tempPassword = crypto.randomUUID().slice(0, 8);
+    // 12 caracteres, sem caracteres ambíguos, mostrada uma única vez à coordenação
+    const alfabeto = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+    const bytes = crypto.getRandomValues(new Uint8Array(12));
+    const tempPassword = Array.from(bytes, (b) => alfabeto[b % alfabeto.length]).join("");
 
     // 4. Criar usuário no GoTrue (etapa 1 atômica)
     const { data: createdUserData, error: createError } =
       await supabaseAdmin.auth.admin.createUser({
-        email: emailFinal,
+        email: emailAuth,
         password: tempPassword,
         email_confirm: true,
       });
@@ -112,12 +127,15 @@ serve(async (req: Request) => {
     const newUserId = createdUserData.user.id;
 
     // 5. Chamar fn_criar_perfil_usuario (etapa 2 atômica com rollback)
-    const { error: rpcError } = await supabaseAdmin.rpc("fn_criar_perfil_usuario", {
+    // Chamada com o JWT da coordenação: fn_criar_perfil_usuario exige
+    // auth_get_perfil() = coordenacao e grava created_by = auth.uid().
+    // Com o cliente service_role, auth.uid() é NULL e a função recusa sempre.
+    const { error: rpcError } = await supabaseClient.rpc("fn_criar_perfil_usuario", {
       p_id: newUserId,
       p_cpf: cpfDigits,
       p_nome: nome,
       p_perfil: perfil,
-      p_email: emailFinal,
+      p_email: emailContato,
     });
 
     if (rpcError) {

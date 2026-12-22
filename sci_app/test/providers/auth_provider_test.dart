@@ -68,42 +68,9 @@ void main() {
       expect(profile, isNull);
     });
 
-    test('retorna perfil do appMetadata quando presente', () async {
-      when(() => mockAuth.currentUser).thenReturn(mockUser);
-      when(() => mockUser.appMetadata).thenReturn({'perfil': 'supervisor'});
-
-      final container = ProviderContainer(
-        overrides: [
-          supabaseClientProvider.overrideWithValue(mockSupabase),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      final profile = await container.read(userProfileProvider.future);
-      expect(profile, 'supervisor');
-    });
-
-    test('retorna perfil do userMetadata quando presente e ausente no appMetadata', () async {
-      when(() => mockAuth.currentUser).thenReturn(mockUser);
-      when(() => mockUser.appMetadata).thenReturn({});
-      when(() => mockUser.userMetadata).thenReturn({'perfil': 'professor'});
-
-      final container = ProviderContainer(
-        overrides: [
-          supabaseClientProvider.overrideWithValue(mockSupabase),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      final profile = await container.read(userProfileProvider.future);
-      expect(profile, 'professor');
-    });
-
-    test('busca perfil da tabela usuarios quando não está em metadados', () async {
+    test('busca perfil exclusivamente da tabela usuarios por id', () async {
       when(() => mockAuth.currentUser).thenReturn(mockUser);
       when(() => mockUser.id).thenReturn('user-123');
-      when(() => mockUser.appMetadata).thenReturn({});
-      when(() => mockUser.userMetadata).thenReturn({});
 
       final mockBuilder = MockSupabaseQueryBuilder();
       final mockFilter = MockPostgrestFilterBuilder();
@@ -265,6 +232,7 @@ void main() {
 
       final state = container.read(authNotifierProvider);
       expect(state.hasError, true);
+      expect(state.error.toString(), contains('CPF ou senha incorretos.'));
     });
 
     test('logout limpa demoProfileProvider e chama signOut', () async {

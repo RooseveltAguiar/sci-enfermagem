@@ -71,8 +71,8 @@ void main() {
   });
 
   group('UsuariosRepository.listarUsuariosPorPerfil', () {
-    test('consulta vw_usuarios_publico (não a tabela usuarios direto) '
-        'filtrando por perfil e ordenando por nome', () async {
+    test('consulta tabela usuarios filtrando por perfil e ordenando por nome',
+        () async {
       final filterBuilder = MockPostgrestFilterBuilder();
       when(() => mockQueryBuilder.select()).thenAnswer((_) => filterBuilder);
       when(() => filterBuilder.eq('perfil', 'aluno')).thenAnswer((_) => filterBuilder);
@@ -82,7 +82,7 @@ void main() {
 
       await repository.listarUsuariosPorPerfil('aluno');
 
-      verify(() => mockClient.from('vw_usuarios_publico')).called(1);
+      verify(() => mockClient.from('usuarios')).called(1);
       verify(() => filterBuilder.eq('perfil', 'aluno')).called(1);
       verify(() => filterBuilder.order('nome', ascending: true)).called(1);
     });
