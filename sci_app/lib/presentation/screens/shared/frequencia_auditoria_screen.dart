@@ -1,4 +1,5 @@
-import 'dart:io';
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -489,78 +490,201 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
 
   void _showSolicitarAbonoModal(BuildContext context, WidgetRef ref) {
     final controller = TextEditingController();
+    const maxBytes = 5 * 1024 * 1024;
+    const extensoesPermitidas = {'pdf', 'jpg', 'jpeg', 'png'};
+
+    String? nomeArquivo;
+    Uint8List? bytesArquivo;
+    String? erroArquivo;
+    bool enviando = false;
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          left: 24,
-          right: 24,
-          top: 24,
-          bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              'Solicitar Abono de Ausência',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.blue),
+      builder: (ctx) => StatefulBuilder(
+        builder: (modalCtx, setModalState) {
+          final podeEnviar = controller.text.trim().length >= 50 &&
+              bytesArquivo != null &&
+              nomeArquivo != null &&
+              !enviando;
+
+          return Padding(
+            padding: EdgeInsets.only(
+              left: 24,
+              right: 24,
+              top: 24,
+              bottom: MediaQuery.of(modalCtx).viewInsets.bottom + 24,
             ),
-            const SizedBox(height: 16),
-            const Text('Justificativa (obrigatório, mín. 50 caracteres):'),
-            const SizedBox(height: 8),
-            TextField(
-              controller: controller,
-              maxLines: 3,
-              textInputAction: TextInputAction.done,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                hintText: 'Descreva o motivo legal da ausência (atestado, emergência, etc.)',
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Solicitar Abono de Ausência',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.blue),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text('Justificativa (obrigatório, mín. 50 caracteres):'),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: controller,
+                    maxLines: 3,
+                    textInputAction: TextInputAction.done,
+                    onChanged: (_) => setModalState(() {}),
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      hintText: 'Descreva o motivo legal da ausência (atestado, emergência, etc.)',
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text('Documento comprovante (PDF, JPG ou PNG, até 5 MB):'),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.attach_file),
+                    label: Text(
+                      nomeArquivo ?? 'Selecionar comprovante (PDF, JPG ou PNG, até 5 MB)',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onPressed: enviando
+                        ? null
+                        : () async {
+                            try {
+                              final file = await FilePicker.pickFile(
+                                type: FileType.custom,
+                                allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png'],
+                              );
+                              if (file == null) return;
+
+                              final ext = (file.extension ??
+                                      (file.name.contains('.')
+                                          ? file.name.split('.').last
+                                          : ''))
+                                  .toLowerCase()
+                                  .trim();
+                              final bytes = await file.xFile.readAsBytes();
+
+                              if (!extensoesPermitidas.contains(ext) ||
+                                  bytes.isEmpty ||
+                                  bytes.length > maxBytes) {
+                                setModalState(() {
+                                  nomeArquivo = null;
+                                  bytesArquivo = null;
+                                  erroArquivo = 'Envie um PDF, JPG ou PNG de até 5 MB.';
+                                });
+                                if (modalCtx.mounted) {
+                                  ScaffoldMessenger.of(modalCtx).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Envie um PDF, JPG ou PNG de até 5 MB.'),
+                                      backgroundColor: Colors.red,
+                                    ),
+                                  );
+                                }
+                                return;
+                              }
+
+                              setModalState(() {
+                                nomeArquivo = file.name;
+                                bytesArquivo = bytes;
+                                erroArquivo = null;
+                              });
+                            } catch (e) {
+                              setModalState(() {
+                                erroArquivo = 'Erro ao selecionar arquivo: $e';
+                              });
+                            }
+                          },
+                  ),
+                  if (nomeArquivo != null) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        const Icon(Icons.description_outlined, size: 16, color: Colors.green),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            nomeArquivo!,
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (erroArquivo != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      erroArquivo!,
+                      style: const TextStyle(color: Colors.red, fontSize: 12),
+                    ),
+                  ],
+                  const SizedBox(height: 24),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: enviando ? null : () => Navigator.pop(ctx),
+                        child: const Text('Cancelar'),
+                      ),
+                      const SizedBox(width: 12),
+                      FilledButton(
+                        style: FilledButton.styleFrom(backgroundColor: Colors.blue.shade700),
+                        onPressed: !podeEnviar
+                            ? null
+                            : () async {
+                                final just = controller.text.trim();
+                                setModalState(() => enviando = true);
+                                Object? erroEnvio;
+                                try {
+                                  await ref.read(abonoProvider.notifier).solicitarAbono(
+                                        frequenciaId: frequenciaId,
+                                        justificativa: just,
+                                        documentoBytes: bytesArquivo,
+                                        nomeArquivo: nomeArquivo,
+                                      );
+                                  final abonoState = ref.read(abonoProvider);
+                                  if (abonoState.hasError) {
+                                    erroEnvio = abonoState.error;
+                                  }
+                                } catch (e) {
+                                  erroEnvio = e;
+                                }
+
+                                if (ctx.mounted) Navigator.pop(ctx);
+
+                                if (erroEnvio != null) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Erro ao solicitar abono: ${erroEnvio.toString().replaceAll('Exception: ', '')}',
+                                        ),
+                                        backgroundColor: Colors.red,
+                                      ),
+                                    );
+                                  }
+                                  return;
+                                }
+
+                                ref.invalidate(auditoriaFrequenciaProvider(frequenciaId));
+                                ref.invalidate(frequenciaDetalheProvider(frequenciaId));
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Solicitação de abono enviada com sucesso!'),
+                                    ),
+                                  );
+                                }
+                              },
+                        child: Text(enviando ? 'ENVIANDO...' : 'CONFIRMAR ENVIO'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 24),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Cancelar'),
-                ),
-                const SizedBox(width: 12),
-                FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: Colors.blue.shade700),
-                  onPressed: () async {
-                    final just = controller.text.trim();
-                    if (just.length < 50) {
-                      ScaffoldMessenger.of(ctx).showSnackBar(
-                        const SnackBar(content: Text('A justificativa deve conter pelo menos 50 caracteres.')),
-                      );
-                      return;
-                    }
-                    Navigator.pop(ctx);
-                    final tempDir = Directory.systemTemp;
-                    final mockFile = File('${tempDir.path}/abono_$frequenciaId.pdf');
-                    if (!mockFile.existsSync()) {
-                      mockFile.writeAsStringSync('Documento de Abono Mock');
-                    }
-                    await ref.read(abonoProvider.notifier).solicitarAbono(
-                      frequenciaId: frequenciaId,
-                      justificativa: just,
-                      documento: mockFile,
-                    );
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Solicitação de abono enviada com sucesso!')),
-                      );
-                    }
-                  },
-                  child: const Text('CONFIRMAR ENVIO'),
-                ),
-              ],
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

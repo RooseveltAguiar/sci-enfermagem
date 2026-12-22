@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'auth_provider.dart';
 
 class AbonoNotifier extends StateNotifier<AsyncValue<void>> {
@@ -11,30 +13,50 @@ class AbonoNotifier extends StateNotifier<AsyncValue<void>> {
   Future<void> solicitarAbono({
     required String frequenciaId,
     required String justificativa,
-    required File documento,
+    File? documento,
+    Uint8List? documentoBytes,
+    String? nomeArquivo,
   }) async {
     state = const AsyncLoading();
     try {
       final supabase = ref.read(supabaseClientProvider);
-      final String extensao = p.extension(documento.path);
+
+      final bool usarBytes = documentoBytes != null && nomeArquivo != null;
+      if (!usarBytes && documento == null) {
+        throw Exception('Anexe um documento comprovante.');
+      }
+
+      final String nomeOriginal = usarBytes ? nomeArquivo : p.basename(documento!.path);
+      final String extensao = p.extension(nomeOriginal).toLowerCase();
       final String fileName = '${DateTime.now().millisecondsSinceEpoch}$extensao';
       final String filePath = '${supabase.auth.currentUser!.id}/$fileName';
-
-      await supabase.storage.from('documentos-abono').upload(filePath, documento);
 
       String mimeType = 'application/octet-stream';
       if (extensao == '.pdf') mimeType = 'application/pdf';
       if (extensao == '.png') mimeType = 'image/png';
       if (extensao == '.jpg' || extensao == '.jpeg') mimeType = 'image/jpeg';
 
+      final int tamanhoBytes;
+      if (usarBytes) {
+        await supabase.storage.from('documentos-abono').uploadBinary(
+              filePath,
+              documentoBytes,
+              fileOptions: FileOptions(contentType: mimeType),
+            );
+        tamanhoBytes = documentoBytes.length;
+      } else {
+        await supabase.storage.from('documentos-abono').upload(filePath, documento!);
+        tamanhoBytes = await documento.length();
+      }
+
       try {
         await supabase.rpc('fn_criar_abono', params: {
           'p_frequencia_id': frequenciaId,
           'p_justificativa': justificativa,
-          'p_nome_arquivo': p.basename(documento.path),
+          'p_nome_arquivo': nomeOriginal,
           'p_caminho_referencia': filePath,
           'p_mime_type': mimeType,
-          'p_tamanho_bytes': await documento.length(),
+          'p_tamanho_bytes': tamanhoBytes,
         });
       } catch (e) {
         await supabase.storage.from('documentos-abono').remove([filePath]);
@@ -117,4 +139,3 @@ final anexoAbonoProvider = FutureProvider.family<AnexoAbonoInfo?, String>((ref, 
     signedUrl: signedUrl,
   );
 });
-
