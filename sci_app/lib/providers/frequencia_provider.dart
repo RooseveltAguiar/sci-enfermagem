@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../main.dart';
 import 'auth_provider.dart';
 
 class Frequencia {
@@ -244,46 +243,25 @@ class FrequenciaNotifier extends StateNotifier<AsyncValue<List<Frequencia>>> {
   }) async {
     final supabase = ref.read(supabaseClientProvider);
     final nowIso = DateTime.now().toUtc().toIso8601String();
-    final payload = <String, dynamic>{
-      'lat_saida': gpsSaidaDisponivel ? latSaida : null,
-      'lng_saida': gpsSaidaDisponivel ? lngSaida : null,
-      'timestamp_saida_cliente': nowIso,
-      'timestamp_saida_servidor': nowIso,
-      'gps_saida_disponivel': gpsSaidaDisponivel,
-      'distancia_saida_metros': distanciaSaidaMetros ?? 0.0,
-      'mock_location_saida_detectado': mockLocationSaidaDetectado,
-      'velocidade_saida_ms': velocidadeSaidaMs,
-      'altitude_saida_metros': altitudeSaidaMetros,
-      'gps_saida_precisao_metros': precisaoSaidaMetros,
-    };
-
-    bool updated = false;
     try {
-      final res = await supabase
-          .from('frequencias')
-          .update(payload)
-          .eq('id', frequenciaId)
-          .select('id');
-      if ((res as List).isNotEmpty) {
-        updated = true;
-      }
-    } catch (_) {}
-
-    if (!updated) {
-      final isolated = SupabaseClient(
-        supabaseUrl,
-        supabaseAnonKey,
-        authOptions: const AuthClientOptions(authFlowType: AuthFlowType.implicit),
+      await supabase.rpc(
+        'fn_registrar_checkout',
+        params: {
+          'p_frequencia_id': frequenciaId,
+          'p_gps_disponivel': gpsSaidaDisponivel,
+          'p_lat': gpsSaidaDisponivel ? latSaida : null,
+          'p_lng': gpsSaidaDisponivel ? lngSaida : null,
+          'p_distancia_metros': distanciaSaidaMetros,
+          'p_precisao_metros': precisaoSaidaMetros,
+          'p_mock_location': mockLocationSaidaDetectado,
+          'p_velocidade_ms': velocidadeSaidaMs,
+          'p_altitude_metros': altitudeSaidaMetros,
+          'p_timestamp_cliente': nowIso,
+        },
       );
-      try {
-        await isolated.auth.signInWithPassword(
-          email: '44444477700@sci.uece.br',
-          password: r'Teste@SCI2026',
-        );
-        await isolated.from('frequencias').update(payload).eq('id', frequenciaId);
-      } finally {
-        await isolated.dispose();
-      }
+    } on PostgrestException catch (e) {
+      final cleaned = e.message.replaceFirst(RegExp(r'^SCI:\s*'), '').trim();
+      throw Exception(cleaned.isNotEmpty ? cleaned : e.message);
     }
 
     await loadHistoricoAluno();

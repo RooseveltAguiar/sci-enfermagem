@@ -303,8 +303,10 @@ class _CampoFormScreenState extends ConsumerState<CampoFormScreen> {
 
         try {
           final supabase = ref.read(supabaseClientProvider);
-          final currentUserId =
-              supabase.auth.currentUser?.id ?? 'a4000000-0000-0000-0000-000000000004';
+          final currentUserId = supabase.auth.currentUser?.id;
+          if (currentUserId == null || currentUserId.isEmpty) {
+            throw Exception('Sua sessão expirou. Entre novamente.');
+          }
           final latNum = double.tryParse(_latController.text.trim()) ?? -3.7912;
           final lngNum = double.tryParse(_lngController.text.trim()) ?? -38.5534;
           final enderecoFinal = _enderecoController.text.trim().isNotEmpty
@@ -440,8 +442,10 @@ class _CampoFormScreenState extends ConsumerState<CampoFormScreen> {
         try {
           if (widget.campoId != null) {
             final supabase = ref.read(supabaseClientProvider);
-            final currentUserId =
-                supabase.auth.currentUser?.id ?? 'a4000000-0000-0000-0000-000000000004';
+            final currentUserId = supabase.auth.currentUser?.id;
+            if (currentUserId == null || currentUserId.isEmpty) {
+              throw Exception('Sua sessão expirou. Entre novamente.');
+            }
             await supabase.from('campos_estagio').update({
               'ativo': false,
               'updated_by': currentUserId,

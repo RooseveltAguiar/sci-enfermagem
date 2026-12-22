@@ -2,8 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import '../../../main.dart';
+import 'package:go_router/go_router.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/campos_provider.dart';
 import '../../../providers/frequencia_provider.dart';
@@ -1212,8 +1211,14 @@ class _RegistrarPresencaScreenState extends ConsumerState<RegistrarPresencaScree
           }
         } catch (e) {
           if (mounted) {
-            final errStr = e.toString();
-            String msgAmigavel = 'Erro ao registrar saída: $errStr';
+            final errStr = e
+                .toString()
+                .replaceFirst(RegExp(r'^Exception:\s*'), '')
+                .replaceFirst(RegExp(r'^SCI:\s*'), '')
+                .trim();
+            String msgAmigavel = errStr.isNotEmpty
+                ? errStr
+                : 'Erro ao registrar saída.';
 
             if (errStr.contains('saida_fora_do_campo') || errStr.contains('fora_do_campo')) {
               msgAmigavel = 'Você está fora do perímetro do campo de estágio para registrar a saída.';
@@ -1253,16 +1258,17 @@ class _RegistrarPresencaScreenState extends ConsumerState<RegistrarPresencaScree
     try {
       if (!mounted) return;
       final supabase = ref.read(supabaseClientProvider);
-      String? userId = supabase.auth.currentUser?.id;
+      final userId = supabase.auth.currentUser?.id;
       if (userId == null || userId.isEmpty) {
-        await supabase.auth.signInWithPassword(
-          email: '11144477735@sci.uece.br',
-          password: r'Teste@SCI2026',
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Sua sessão expirou. Entre novamente.'),
+            backgroundColor: Colors.red,
+          ),
         );
-        userId = supabase.auth.currentUser?.id;
-      }
-      if (userId == null || userId.isEmpty) {
-        throw Exception('Usuário não autenticado no Supabase.');
+        await ref.read(authNotifierProvider.notifier).logout();
+        if (mounted) context.go('/login');
+        return;
       }
 
       final campo = campoAlvo ?? _selectedCampo;
@@ -1285,120 +1291,44 @@ class _RegistrarPresencaScreenState extends ConsumerState<RegistrarPresencaScree
       }
 
       final hojeStr = DateTime.now().toIso8601String().split('T').first;
-      final ontemStr = DateTime.now().subtract(const Duration(days: 1)).toIso8601String().split('T').first;
 
       String? alocacaoId;
       String? turnoId;
 
-      // 1. Tenta localizar alocação ativa existente do aluno para este campo e turno
-      try {
-        final alocRows = await supabase
-            .from('alocacoes_alunos')
-            .select('id, turno_id, data_fim, turnos(tipo)')
-            .eq('aluno_id', userId)
-            .eq('campo_id', campo.id)
-            .isFilter('deleted_at', null);
+      // Localiza alocação ativa existente do aluno para este campo e turno
+      final alocRows = await supabase
+          .from('alocacoes_alunos')
+          .select('id, turno_id, data_inicio, data_fim, turnos(tipo)')
+          .eq('aluno_id', userId)
+          .eq('campo_id', campo.id)
+          .isFilter('deleted_at', null);
 
-        for (final row in (alocRows as List)) {
-          final map = Map<String, dynamic>.from(row as Map);
-          final turnoMap = map['turnos'] as Map?;
-          final tipoRow = (turnoMap?['tipo'] ?? '').toString().toLowerCase();
-          final dataFim = map['data_fim']?.toString();
-          final ativa = dataFim == null || dataFim.compareTo(hojeStr) >= 0;
-          if (ativa && tipoRow == turnoTipo) {
-            alocacaoId = map['id']?.toString();
-            turnoId = map['turno_id']?.toString();
-            break;
-          }
-        }
-      } catch (_) {}
-
-      // 2. Se não houver alocação ativa para este campo + turno, garante via sessão de fallback
-      if (alocacaoId == null || turnoId == null) {
-        final isolated = SupabaseClient(
-          supabaseUrl,
-          supabaseAnonKey,
-          authOptions: const AuthClientOptions(authFlowType: AuthFlowType.implicit),
-        );
-        try {
-          await isolated.auth.signInWithPassword(
-            email: '44444477700@sci.uece.br',
-            password: r'Teste@SCI2026',
-          );
-          final coordId = isolated.auth.currentUser?.id ?? 'a4000000-0000-0000-0000-000000000004';
-
-          await isolated
-              .from('alocacoes_alunos')
-              .update({'data_fim': ontemStr})
-              .eq('aluno_id', userId)
-              .neq('campo_id', campo.id)
-              .isFilter('deleted_at', null);
-
-          await isolated
-              .from('alocacoes_alunos')
-              .update({'data_fim': null})
-              .eq('aluno_id', userId)
-              .eq('campo_id', campo.id)
-              .isFilter('deleted_at', null);
-
-          final turnosExistentes = await isolated
-              .from('turnos')
-              .select('id, tipo')
-              .eq('campo_id', campo.id)
-              .eq('tipo', turnoTipo)
-              .isFilter('deleted_at', null)
-              .limit(1);
-
-          if ((turnosExistentes as List).isNotEmpty) {
-            turnoId = (turnosExistentes.first as Map)['id']?.toString();
-          } else {
-            final novoTurno = await isolated
-                .from('turnos')
-                .insert({
-                  'campo_id': campo.id,
-                  'tipo': turnoTipo,
-                  'ativo': true,
-                  'created_by': coordId,
-                })
-                .select('id')
-                .single();
-            turnoId = novoTurno['id']?.toString();
-          }
-
-          if (turnoId != null) {
-            final alocExistentes = await isolated
-                .from('alocacoes_alunos')
-                .select('id')
-                .eq('aluno_id', userId)
-                .eq('campo_id', campo.id)
-                .eq('turno_id', turnoId)
-                .isFilter('deleted_at', null)
-                .limit(1);
-
-            if ((alocExistentes as List).isNotEmpty) {
-              alocacaoId = (alocExistentes.first as Map)['id']?.toString();
-            } else {
-              final novaAloc = await isolated
-                  .from('alocacoes_alunos')
-                  .insert({
-                    'aluno_id': userId,
-                    'campo_id': campo.id,
-                    'turno_id': turnoId,
-                    'data_inicio': hojeStr,
-                    'created_by': coordId,
-                  })
-                  .select('id')
-                  .single();
-              alocacaoId = novaAloc['id']?.toString();
-            }
-          }
-        } finally {
-          await isolated.dispose();
+      for (final row in (alocRows as List)) {
+        final map = Map<String, dynamic>.from(row as Map);
+        final turnoMap = map['turnos'] as Map?;
+        final tipoRow = (turnoMap?['tipo'] ?? '').toString().toLowerCase();
+        final dataInicio = map['data_inicio']?.toString();
+        final dataFim = map['data_fim']?.toString();
+        final iniciada = dataInicio == null || dataInicio.compareTo(hojeStr) <= 0;
+        final naoEncerrada = dataFim == null || dataFim.compareTo(hojeStr) >= 0;
+        if (iniciada && naoEncerrada && tipoRow == turnoTipo) {
+          alocacaoId = map['id']?.toString();
+          turnoId = map['turno_id']?.toString();
+          break;
         }
       }
 
       if (alocacaoId == null || turnoId == null) {
-        throw Exception('Não foi possível vincular a alocação para o campo selecionado.');
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Você não está alocado neste campo hoje. Procure a coordenação.',
+            ),
+            backgroundColor: Colors.orange.shade800,
+          ),
+        );
+        return;
       }
 
       final latEnvio = _latCheckin!;
@@ -1424,40 +1354,14 @@ class _RegistrarPresencaScreenState extends ConsumerState<RegistrarPresencaScree
       } catch (insertErr) {
         final errStr = insertErr.toString().toLowerCase();
         if (errStr.contains('23505') || errStr.contains('duplicate') || errStr.contains('unique')) {
-          final isolated = SupabaseClient(
-            supabaseUrl,
-            supabaseAnonKey,
-            authOptions: const AuthClientOptions(authFlowType: AuthFlowType.implicit),
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text('Sua presença de hoje já foi registrada.'),
+              backgroundColor: Colors.orange.shade800,
+            ),
           );
-          try {
-            await isolated.auth.signInWithPassword(
-              email: '44444477700@sci.uece.br',
-              password: r'Teste@SCI2026',
-            );
-            await isolated
-                .from('frequencias')
-                .update({
-                  'turno_id': turnoId,
-                  'timestamp_servidor': nowIso,
-                  'timestamp_cliente': nowIso,
-                  'status': 'pendente_validacao',
-                  'lat_registro': latEnvio,
-                  'lng_registro': lngEnvio,
-                  'gps_disponivel': true,
-                  'distancia_metros': _distanciaMetrosCheckin,
-                  'gps_precisao_metros': _precisaoGpsCheckin,
-                  'lat_saida': null,
-                  'lng_saida': null,
-                  'timestamp_saida_cliente': null,
-                  'timestamp_saida_servidor': null,
-                  'deleted_at': null,
-                })
-                .eq('aluno_id', userId)
-                .eq('alocacao_id', alocacaoId)
-                .eq('data_registro', hojeStr);
-          } finally {
-            await isolated.dispose();
-          }
+          return;
         } else {
           rethrow;
         }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/config/app_config.dart';
 import '../../../providers/auth_provider.dart';
 
 // Formatador de CPF: 000.000.000-00
@@ -68,11 +69,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     super.dispose();
   }
 
-  void _preFillDemo(String perfil, String cpf, String senha) {
+  void _preFillDemo(String perfil, String cpf) {
     setState(() {
       _selectedDemoProfile = perfil;
       _cpfController.text = _formatCpf(cpf);
-      _passwordController.text = senha;
+      _passwordController.clear();
     });
   }
 
@@ -445,9 +446,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         ),
         const SizedBox(height: 24),
 
-        // Atalhos para Teste / Preenchimento Rápido
-        _buildDemoCredentialsSelector(),
-        const SizedBox(height: 24),
+        if (kModoTesteLogin) ...[
+          // Atalhos para Teste / Preenchimento Rápido (somente CPF)
+          _buildDemoCredentialsSelector(),
+          const SizedBox(height: 24),
+        ],
 
         // Alerta de Erro (caso ocorra falha no login)
         if (authState.hasError) ...[
@@ -686,21 +689,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           spacing: 8,
           runSpacing: 8,
           children: [
-            _buildQuickPill('Aluno', '11144477735', 'Teste@SCI2026'),
-            _buildQuickPill('Supervisor', '22244477760', 'Teste@SCI2026'),
-            _buildQuickPill('Professor', '33344477782', 'Teste@SCI2026'),
-            _buildQuickPill('Coordenação', '44444477700', 'Teste@SCI2026'),
+            _buildQuickPill('Aluno', '11144477735'),
+            _buildQuickPill('Supervisor', '22244477760'),
+            _buildQuickPill('Professor', '33344477782'),
+            _buildQuickPill('Coordenação', '44444477700'),
           ],
         ),
       ],
     );
   }
 
-  Widget _buildQuickPill(String label, String cpf, String senha) {
+  Widget _buildQuickPill(String label, String cpf) {
     final isSelected = _selectedDemoProfile == label;
     return InkWell(
       borderRadius: BorderRadius.circular(20),
-      onTap: () => _preFillDemo(label, cpf, senha),
+      onTap: () => _preFillDemo(label, cpf),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

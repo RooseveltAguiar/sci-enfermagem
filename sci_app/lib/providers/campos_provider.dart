@@ -235,8 +235,10 @@ class ResponsaveisCampoService {
     String? supervisorNome,
   }) async {
     final supabase = ref.read(supabaseClientProvider);
-    final currentUserId =
-        supabase.auth.currentUser?.id ?? 'a4000000-0000-0000-0000-000000000004';
+    final currentUserId = supabase.auth.currentUser?.id;
+    if (currentUserId == null || currentUserId.isEmpty) {
+      throw Exception('Sua sessão expirou. Entre novamente.');
+    }
     final now = DateTime.now();
     final hojeStr =
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';

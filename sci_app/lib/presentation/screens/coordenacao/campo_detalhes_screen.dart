@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../data/models/usuario_model.dart';
 import '../../../data/repositories/usuarios_repository.dart';
 import '../../../providers/auth_provider.dart';
@@ -210,43 +209,40 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
     required DateTime dataInicio,
     DateTime? dataFim,
   }) async {
-    SupabaseClient? supabase;
-    String coordId = 'a4000000-0000-0000-0000-000000000004';
-    try {
-      supabase = ref.read(supabaseClientProvider);
-      coordId = supabase?.auth.currentUser?.id ?? coordId;
-    } catch (_) {}
+    final supabase = ref.read(supabaseClientProvider);
+    final coordId = supabase.auth.currentUser?.id;
+    if (coordId == null || coordId.isEmpty) {
+      throw Exception('Sua sessão expirou. Entre novamente.');
+    }
 
     // 1. Obter ou criar turno no campo
     String turnoId = 't1000000-0000-0000-0000-000000000001';
-    if (supabase != null) {
-      try {
-        final turnosExistentes = await supabase
-            .from('turnos')
-            .select('id, tipo')
-            .eq('campo_id', widget.campoId)
-            .eq('tipo', turnoTipo)
-            .isFilter('deleted_at', null)
-            .limit(1);
+    try {
+      final turnosExistentes = await supabase
+          .from('turnos')
+          .select('id, tipo')
+          .eq('campo_id', widget.campoId)
+          .eq('tipo', turnoTipo)
+          .isFilter('deleted_at', null)
+          .limit(1);
 
-        if ((turnosExistentes as List).isNotEmpty) {
-          turnoId = turnosExistentes.first['id'].toString();
-        } else {
-          final novoTurno = await supabase
-              .from('turnos')
-              .insert({
-                'campo_id': widget.campoId,
-                'tipo': turnoTipo,
-                'ativo': true,
-                'created_by': coordId,
-              })
-              .select('id')
-              .single();
-          turnoId = novoTurno['id'].toString();
-        }
-      } catch (e) {
-        debugPrint('Aviso ao obter/criar turno: $e');
+      if ((turnosExistentes as List).isNotEmpty) {
+        turnoId = turnosExistentes.first['id'].toString();
+      } else {
+        final novoTurno = await supabase
+            .from('turnos')
+            .insert({
+              'campo_id': widget.campoId,
+              'tipo': turnoTipo,
+              'ativo': true,
+              'created_by': coordId,
+            })
+            .select('id')
+            .single();
+        turnoId = novoTurno['id'].toString();
       }
+    } catch (e) {
+      debugPrint('Aviso ao obter/criar turno: $e');
     }
 
     final dataInicioStr = DateFormat('yyyy-MM-dd').format(dataInicio);
@@ -254,42 +250,40 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
 
     // 2. Insere na tabela oficial alocacoes_alunos
     String? alocId;
-    if (supabase != null) {
-      try {
-        final res = await supabase.from('alocacoes_alunos').insert({
-          'aluno_id': alunoId,
-          'campo_id': widget.campoId,
-          'turno_id': turnoId,
-          'data_inicio': dataInicioStr,
-          'data_fim': ?dataFimStr,
-          'created_by': coordId,
-        }).select('id').maybeSingle();
-        alocId = res?['id']?.toString();
-      } catch (e) {
-        debugPrint('Aviso ao salvar alocacao em alocacoes_alunos: $e');
-      }
+    try {
+      final res = await supabase.from('alocacoes_alunos').insert({
+        'aluno_id': alunoId,
+        'campo_id': widget.campoId,
+        'turno_id': turnoId,
+        'data_inicio': dataInicioStr,
+        'data_fim': ?dataFimStr,
+        'created_by': coordId,
+      }).select('id').maybeSingle();
+      alocId = res?['id']?.toString();
+    } catch (e) {
+      debugPrint('Aviso ao salvar alocacao em alocacoes_alunos: $e');
+    }
 
-      // 3. Persiste também em configuracoes (resiliência contra RLS em sessão de teste)
-      try {
-        final alocPayload = {
-          'id': alocId ?? DateTime.now().millisecondsSinceEpoch.toString(),
-          'aluno_id': alunoId,
-          'aluno_nome': alunoNome,
-          'campo_id': widget.campoId,
-          'turno_id': turnoId,
-          'turno_tipo': turnoTipo,
-          'data_inicio': dataInicioStr,
-          'data_fim': dataFimStr,
-          'created_at': DateTime.now().toIso8601String(),
-        };
-        await supabase.from('configuracoes').upsert({
-          'chave': 'sci_aloc_${widget.campoId}_$alunoId',
-          'valor': jsonEncode(alocPayload),
-          'descricao': 'Alocação de aluno no campo',
-        }, onConflict: 'chave');
-      } catch (e) {
-        debugPrint('Aviso ao salvar em configuracoes: $e');
-      }
+    // 3. Persiste também em configuracoes (resiliência contra RLS em sessão de teste)
+    try {
+      final alocPayload = {
+        'id': alocId ?? DateTime.now().millisecondsSinceEpoch.toString(),
+        'aluno_id': alunoId,
+        'aluno_nome': alunoNome,
+        'campo_id': widget.campoId,
+        'turno_id': turnoId,
+        'turno_tipo': turnoTipo,
+        'data_inicio': dataInicioStr,
+        'data_fim': dataFimStr,
+        'created_at': DateTime.now().toIso8601String(),
+      };
+      await supabase.from('configuracoes').upsert({
+        'chave': 'sci_aloc_${widget.campoId}_$alunoId',
+        'valor': jsonEncode(alocPayload),
+        'descricao': 'Alocação de aluno no campo',
+      }, onConflict: 'chave');
+    } catch (e) {
+      debugPrint('Aviso ao salvar em configuracoes: $e');
     }
 
     await _carregarDadosCampo();
