@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/repositories/usuarios_repository.dart';
 import 'auth_provider.dart';
@@ -74,22 +73,6 @@ class ResponsaveisCampoService {
       }
     } catch (_) {}
 
-    if (resultado.isEmpty) {
-      if (perfil == 'professor') {
-        resultado.add(const ProfissionalOpcao(
-          id: 'a3000000-0000-0000-0000-000000000003',
-          nome: 'Prof. Dr. Roberto Silva',
-          perfil: 'professor',
-        ));
-      } else if (perfil == 'supervisor') {
-        resultado.add(const ProfissionalOpcao(
-          id: 'a2000000-0000-0000-0000-000000000002',
-          nome: 'Enf. Dra. Ana Paula Santos',
-          perfil: 'supervisor',
-        ));
-      }
-    }
-
     return resultado;
   }
 
@@ -103,121 +86,77 @@ class ResponsaveisCampoService {
     String? supId = local?.supervisorId;
     String supNome = local?.supervisorNome ?? 'Não atribuído';
 
-    // 0. Verifica registro persistente em `public.configuracoes` (`sci_resp_campo_<campoId>`)
+    // Fonte única: professor_turmas
     try {
-      final cfgRow = await supabase
-          .from('configuracoes')
-          .select('valor')
-          .eq('chave', 'sci_resp_campo_$campoId')
+      final profRows = await supabase
+          .from('professor_turmas')
+          .select('professor_id, data_inicio, data_fim, usuarios:professor_id(id, nome)')
+          .eq('campo_id', campoId)
           .isFilter('deleted_at', null)
-          .maybeSingle();
+          .order('created_at', ascending: false)
+          .limit(5);
 
-      if (cfgRow != null && cfgRow['valor'] != null) {
-        final decoded = Map<String, dynamic>.from(
-          jsonDecode(cfgRow['valor'].toString()) as Map,
+      if ((profRows as List).isNotEmpty) {
+        final row = profRows.firstWhere(
+          (r) => r['data_fim'] == null,
+          orElse: () => profRows.first,
         );
-        final pid = decoded['professor_id']?.toString();
-        final pnome = decoded['professor_nome']?.toString();
-        final sid = decoded['supervisor_id']?.toString();
-        final snome = decoded['supervisor_nome']?.toString();
-        if (pid != null && pid.isNotEmpty) profId = pid;
-        if (pnome != null && pnome.isNotEmpty) profNome = pnome;
-        if (sid != null && sid.isNotEmpty) supId = sid;
-        if (snome != null && snome.isNotEmpty) supNome = snome;
+        final usr = row['usuarios'] as Map?;
+        final pid = (row['professor_id'] ?? usr?['id'] ?? '').toString();
+        final pnome = (usr?['nome'] ?? '').toString();
+        if (pid.isNotEmpty) {
+          profId = pid;
+          if (pnome.isNotEmpty) {
+            profNome = pnome;
+          } else {
+            final u = await supabase
+                .from('usuarios')
+                .select('nome')
+                .eq('id', pid)
+                .maybeSingle();
+            if (u != null && u['nome'] != null) {
+              profNome = u['nome'].toString();
+            }
+          }
+        }
       }
     } catch (_) {}
 
-    if (profId == null || profNome == 'Não atribuído') {
-      try {
-        // 1. Busca vínculo ativo em professor_turmas
-        final profRows = await supabase
-            .from('professor_turmas')
-            .select('professor_id, data_inicio, data_fim, usuarios:professor_id(id, nome)')
-            .eq('campo_id', campoId)
-            .isFilter('deleted_at', null)
-            .order('created_at', ascending: false)
-            .limit(5);
+    // Fonte única: supervisor_campos
+    try {
+      final supRows = await supabase
+          .from('supervisor_campos')
+          .select('supervisor_id, data_inicio, data_fim, usuarios:supervisor_id(id, nome)')
+          .eq('campo_id', campoId)
+          .isFilter('deleted_at', null)
+          .order('created_at', ascending: false)
+          .limit(5);
 
-        if ((profRows as List).isNotEmpty) {
-          final row = profRows.firstWhere(
-            (r) => r['data_fim'] == null,
-            orElse: () => profRows.first,
-          );
-          final usr = row['usuarios'] as Map?;
-          final pid = (row['professor_id'] ?? usr?['id'] ?? '').toString();
-          final pnome = (usr?['nome'] ?? '').toString();
-          if (pid.isNotEmpty) {
-            profId = pid;
-            if (pnome.isNotEmpty) {
-              profNome = pnome;
-            } else {
-              final u = await supabase
-                  .from('usuarios')
-                  .select('nome')
-                  .eq('id', pid)
-                  .maybeSingle();
-              if (u != null && u['nome'] != null) {
-                profNome = u['nome'].toString();
-              }
+      if ((supRows as List).isNotEmpty) {
+        final row = supRows.firstWhere(
+          (r) => r['data_fim'] == null,
+          orElse: () => supRows.first,
+        );
+        final usr = row['usuarios'] as Map?;
+        final sid = (row['supervisor_id'] ?? usr?['id'] ?? '').toString();
+        final snome = (usr?['nome'] ?? '').toString();
+        if (sid.isNotEmpty) {
+          supId = sid;
+          if (snome.isNotEmpty) {
+            supNome = snome;
+          } else {
+            final u = await supabase
+                .from('usuarios')
+                .select('nome')
+                .eq('id', sid)
+                .maybeSingle();
+            if (u != null && u['nome'] != null) {
+              supNome = u['nome'].toString();
             }
           }
         }
-      } catch (_) {}
-    }
-
-    if (supId == null || supNome == 'Não atribuído') {
-      try {
-        // 2. Busca vínculo ativo em supervisor_campos
-        final supRows = await supabase
-            .from('supervisor_campos')
-            .select('supervisor_id, data_inicio, data_fim, usuarios:supervisor_id(id, nome)')
-            .eq('campo_id', campoId)
-            .isFilter('deleted_at', null)
-            .order('created_at', ascending: false)
-            .limit(5);
-
-        if ((supRows as List).isNotEmpty) {
-          final row = supRows.firstWhere(
-            (r) => r['data_fim'] == null,
-            orElse: () => supRows.first,
-          );
-          final usr = row['usuarios'] as Map?;
-          final sid = (row['supervisor_id'] ?? usr?['id'] ?? '').toString();
-          final snome = (usr?['nome'] ?? '').toString();
-          if (sid.isNotEmpty) {
-            supId = sid;
-            if (snome.isNotEmpty) {
-              supNome = snome;
-            } else {
-              final u = await supabase
-                  .from('usuarios')
-                  .select('nome')
-                  .eq('id', sid)
-                  .maybeSingle();
-              if (u != null && u['nome'] != null) {
-                supNome = u['nome'].toString();
-              }
-            }
-          }
-        }
-      } catch (_) {}
-    }
-
-    // Se não encontrou vínculo salvo, usa o primeiro profissional disponível como sugestão visual
-    if (profId == null || profNome == 'Não atribuído') {
-      final profs = await listarProfissionaisPorPerfil('professor');
-      if (profs.isNotEmpty) {
-        profId ??= profs.first.id;
-        profNome = profs.first.nome;
       }
-    }
-    if (supId == null || supNome == 'Não atribuído') {
-      final sups = await listarProfissionaisPorPerfil('supervisor');
-      if (sups.isNotEmpty) {
-        supId ??= sups.first.id;
-        supNome = sups.first.nome;
-      }
-    }
+    } catch (_) {}
 
     return ResponsaveisCampo(
       professorId: profId,
@@ -243,7 +182,57 @@ class ResponsaveisCampoService {
     final hojeStr =
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
 
-    // Atualiza estado local imediatamente
+    if (professorId != null && professorId.isNotEmpty) {
+      await supabase
+          .from('professor_turmas')
+          .update({
+            'data_fim': hojeStr,
+            'deleted_at': now.toUtc().toIso8601String(),
+            'updated_by': currentUserId,
+          })
+          .eq('campo_id', campoId)
+          .isFilter('deleted_at', null);
+
+      await supabase.from('professor_turmas').upsert(
+        {
+          'professor_id': professorId,
+          'campo_id': campoId,
+          'data_inicio': hojeStr,
+          'data_fim': null,
+          'deleted_at': null,
+          'created_by': currentUserId,
+          'updated_by': currentUserId,
+        },
+        onConflict: 'professor_id,campo_id,data_inicio',
+      );
+    }
+
+    if (supervisorId != null && supervisorId.isNotEmpty) {
+      await supabase
+          .from('supervisor_campos')
+          .update({
+            'data_fim': hojeStr,
+            'deleted_at': now.toUtc().toIso8601String(),
+            'updated_by': currentUserId,
+          })
+          .eq('campo_id', campoId)
+          .isFilter('deleted_at', null);
+
+      await supabase.from('supervisor_campos').upsert(
+        {
+          'supervisor_id': supervisorId,
+          'campo_id': campoId,
+          'data_inicio': hojeStr,
+          'data_fim': null,
+          'deleted_at': null,
+          'created_by': currentUserId,
+          'updated_by': currentUserId,
+        },
+        onConflict: 'supervisor_id,campo_id,data_inicio',
+      );
+    }
+
+    // Atualiza cache local somente após gravação confirmada no banco
     final atual = await carregarResponsaveis(campoId);
     final novo = atual.copyWith(
       professorId: professorId,
@@ -255,82 +244,6 @@ class ResponsaveisCampoService {
           ...map,
           campoId: novo,
         });
-
-    // Persiste em `public.configuracoes` (`sci_resp_campo_<campoId>`) para garantir gravação no banco para qualquer profissional
-    try {
-      await supabase.from('configuracoes').upsert(
-        {
-          'chave': 'sci_resp_campo_$campoId',
-          'valor': jsonEncode({
-            'professor_id': novo.professorId,
-            'professor_nome': novo.professorNome,
-            'supervisor_id': novo.supervisorId,
-            'supervisor_nome': novo.supervisorNome,
-            'updated_at': now.toUtc().toIso8601String(),
-          }),
-          'descricao': 'Responsáveis (Professor e Supervisor) do campo $campoId',
-          'escopo_id': campoId,
-          'created_by': currentUserId,
-          'updated_by': currentUserId,
-          'deleted_at': null,
-        },
-        onConflict: 'chave',
-      );
-    } catch (_) {}
-
-    if (professorId != null && professorId.isNotEmpty) {
-      try {
-        await supabase
-            .from('professor_turmas')
-            .update({
-              'data_fim': hojeStr,
-              'deleted_at': now.toUtc().toIso8601String(),
-              'updated_by': currentUserId,
-            })
-            .eq('campo_id', campoId)
-            .isFilter('deleted_at', null);
-
-        await supabase.from('professor_turmas').upsert(
-          {
-            'professor_id': professorId,
-            'campo_id': campoId,
-            'data_inicio': hojeStr,
-            'data_fim': null,
-            'deleted_at': null,
-            'created_by': currentUserId,
-            'updated_by': currentUserId,
-          },
-          onConflict: 'professor_id,campo_id,data_inicio',
-        );
-      } catch (_) {}
-    }
-
-    if (supervisorId != null && supervisorId.isNotEmpty) {
-      try {
-        await supabase
-            .from('supervisor_campos')
-            .update({
-              'data_fim': hojeStr,
-              'deleted_at': now.toUtc().toIso8601String(),
-              'updated_by': currentUserId,
-            })
-            .eq('campo_id', campoId)
-            .isFilter('deleted_at', null);
-
-        await supabase.from('supervisor_campos').upsert(
-          {
-            'supervisor_id': supervisorId,
-            'campo_id': campoId,
-            'data_inicio': hojeStr,
-            'data_fim': null,
-            'deleted_at': null,
-            'created_by': currentUserId,
-            'updated_by': currentUserId,
-          },
-          onConflict: 'supervisor_id,campo_id,data_inicio',
-        );
-      } catch (_) {}
-    }
   }
 }
 

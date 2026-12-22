@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -24,12 +23,13 @@ class CampoDetalhesScreen extends ConsumerStatefulWidget {
 
 class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
   bool _loading = true;
+  String? _erroCarregamento;
   String _nomeCampo = '';
   String _enderecoCampo = '';
   String? _professorId;
-  String _professorResponsavel = 'Carregando...';
+  String _professorResponsavel = 'Não atribuído';
   String? _supervisorId;
-  String _supervisorCampo = 'Carregando...';
+  String _supervisorCampo = 'Não atribuído';
   List<Map<String, dynamic>> _alunos = [];
 
   @override
@@ -57,19 +57,22 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
     }
   }
 
-  int _calcularDiasRestantes(dynamic dataInicio, dynamic dataFim) {
-    if (dataFim != null) {
+  int? _calcularDiasRestantes(dynamic dataFim) {
+    if (dataFim != null && dataFim.toString().trim().isNotEmpty) {
       try {
         final fim = DateTime.parse(dataFim.toString());
         final diff = fim.difference(DateTime.now()).inDays;
         return diff > 0 ? diff : 0;
       } catch (_) {}
     }
-    return 42;
+    return null;
   }
 
   Future<void> _carregarDadosCampo() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _erroCarregamento = null;
+    });
     try {
       final supabase = ref.read(supabaseClientProvider);
       final respService = ref.read(responsaveisCampoServiceProvider);
@@ -81,122 +84,82 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
           .eq('id', widget.campoId)
           .maybeSingle();
 
-      if (campoRes != null) {
-        _nomeCampo = campoRes['nome'] ?? widget.campoNome ?? 'Campo de Estágio';
-        _enderecoCampo = campoRes['endereco'] ?? 'Endereço não cadastrado';
-      } else {
-        _nomeCampo = widget.campoNome ?? 'Hospital Geral de Fortaleza (HGF)';
-        _enderecoCampo = 'Av. Santos Dumont, 1200 - Fortaleza, CE';
+      if (campoRes == null) {
+        _erroCarregamento = 'Não foi possível carregar o campo.';
+        return;
       }
+
+      _nomeCampo = (campoRes['nome'] ?? widget.campoNome ?? '').toString().trim();
+      if (_nomeCampo.isEmpty) {
+        _nomeCampo = 'Campo de Estágio';
+      }
+      final enderecoRaw = (campoRes['endereco'] ?? '').toString().trim();
+      _enderecoCampo = enderecoRaw.isNotEmpty ? enderecoRaw : 'Endereço não cadastrado';
 
       // 2. Carrega responsáveis atuais do campo
       final resp = await respService.carregarResponsaveis(widget.campoId);
-
       _professorId = resp.professorId;
       _professorResponsavel = resp.professorNome;
       _supervisorId = resp.supervisorId;
       _supervisorCampo = resp.supervisorNome;
 
-      // 3. Alunos Alocados no Campo (Banco Real + Fallback de Sincronização)
-      final listaAlunos = <Map<String, dynamic>>[];
-      final alunoIdsJaAdicionados = <String>{};
-
+      // 3. Frequência real por aluno via vw_percentual_frequencia
+      final Map<String, ({int presencas, int total})> freqPorAluno = {};
       try {
-        final alocacoesRes = await supabase
-            .from('alocacoes_alunos')
-            .select('*, usuarios:aluno_id(id, nome, cpf, email), turnos:turno_id(tipo)')
-            .eq('campo_id', widget.campoId)
-            .isFilter('deleted_at', null);
-
-        if ((alocacoesRes as List).isNotEmpty) {
-          for (final row in alocacoesRes) {
-            final usr = row['usuarios'] as Map<String, dynamic>?;
-            final trn = row['turnos'] as Map<String, dynamic>?;
-            final aId = (row['aluno_id'] ?? usr?['id'] ?? '').toString();
-            if (aId.isNotEmpty && alunoIdsJaAdicionados.add(aId)) {
-              final dtInicioStr = row['data_inicio']?.toString() ?? '2026-06-20';
-              final turnoStr = _formatarTurnoNome(trn?['tipo'] ?? row['turno'] ?? 'manha');
-              listaAlunos.add({
-                'alocacao_id': row['id']?.toString() ?? '',
-                'aluno_id': aId,
-                'nome': usr?['nome'] ?? row['aluno_nome'] ?? 'Aluno em Estágio',
-                'data_inicio': dtInicioStr,
-                'data_fim': row['data_fim']?.toString(),
-                'dias_restantes': _calcularDiasRestantes(row['data_inicio'], row['data_fim']),
-                'frequencia': '100%',
-                'turno': turnoStr,
-              });
-            }
-          }
-        }
-      } catch (e) {
-        debugPrint('Aviso ao consultar alocacoes_alunos no Supabase: $e');
-      }
-
-      // 4. Também consulta configuracoes (para alocações persistidas na sessão demo/offline)
-      try {
-        final cfgAlocs = await supabase
-            .from('configuracoes')
-            .select('chave, valor')
-            .like('chave', 'sci_aloc_${widget.campoId}_%')
-            .isFilter('deleted_at', null);
-
-        for (final row in (cfgAlocs as List)) {
-          try {
-            final valStr = (row['valor'] ?? '').toString();
-            if (valStr.isEmpty) continue;
-            final map = Map<String, dynamic>.from(jsonDecode(valStr) as Map);
-            final aId = (map['aluno_id'] ?? '').toString();
-            if (aId.isNotEmpty && alunoIdsJaAdicionados.add(aId)) {
-              final dtInicioStr = map['data_inicio']?.toString() ?? '2026-06-20';
-              final turnoStr = _formatarTurnoNome(map['turno_tipo'] ?? 'manha');
-              listaAlunos.add({
-                'alocacao_id': map['id']?.toString() ?? '',
-                'aluno_id': aId,
-                'nome': map['aluno_nome'] ?? 'Aluno em Estágio',
-                'data_inicio': dtInicioStr,
-                'data_fim': map['data_fim']?.toString(),
-                'dias_restantes': _calcularDiasRestantes(map['data_inicio'], map['data_fim']),
-                'frequencia': '100%',
-                'turno': turnoStr,
-              });
-            }
-          } catch (_) {}
+        final freqRows = await supabase
+            .from('vw_percentual_frequencia')
+            .select('aluno_id, presencas_confirmadas, total_registros')
+            .eq('campo_id', widget.campoId);
+        for (final r in (freqRows as List)) {
+          final row = Map<String, dynamic>.from(r as Map);
+          final aId = (row['aluno_id'] ?? '').toString();
+          if (aId.isEmpty) continue;
+          final pres = (row['presencas_confirmadas'] as num?)?.toInt() ?? 0;
+          final tot = (row['total_registros'] as num?)?.toInt() ?? 0;
+          final prev = freqPorAluno[aId] ?? (presencas: 0, total: 0);
+          freqPorAluno[aId] = (presencas: prev.presencas + pres, total: prev.total + tot);
         }
       } catch (_) {}
 
-      // 5. Se não houver absolutamente nenhuma alocação, carrega o mock inicial de demonstração
-      if (listaAlunos.isEmpty) {
-        listaAlunos.add({
-          'alocacao_id': 'aloc-mock-1',
-          'aluno_id': 'a1000000-0000-0000-0000-000000000001',
-          'nome': 'Aluno Teste QA',
-          'data_inicio': '2026-05-28',
-          'data_fim': null,
-          'dias_restantes': 42,
-          'frequencia': '92.5%',
-          'turno': 'Manhã',
-        });
+      // 4. Alunos Alocados no Campo (fonte única: alocacoes_alunos)
+      final listaAlunos = <Map<String, dynamic>>[];
+      final alunoIdsJaAdicionados = <String>{};
+
+      final alocacoesRes = await supabase
+          .from('alocacoes_alunos')
+          .select('*, usuarios:aluno_id(id, nome, cpf, email), turnos:turno_id(tipo)')
+          .eq('campo_id', widget.campoId)
+          .isFilter('deleted_at', null);
+
+      for (final row in (alocacoesRes as List)) {
+        final usr = row['usuarios'] as Map<String, dynamic>?;
+        final trn = row['turnos'] as Map<String, dynamic>?;
+        final aId = (row['aluno_id'] ?? usr?['id'] ?? '').toString();
+        if (aId.isNotEmpty && alunoIdsJaAdicionados.add(aId)) {
+          final dtInicioStr = row['data_inicio']?.toString() ?? '';
+          final turnoStr = _formatarTurnoNome(trn?['tipo'] ?? row['turno'] ?? 'manha');
+          final freqStats = freqPorAluno[aId];
+          final double? freqPct = (freqStats != null && freqStats.total > 0)
+              ? (freqStats.presencas / freqStats.total) * 100.0
+              : null;
+
+          listaAlunos.add({
+            'alocacao_id': row['id']?.toString() ?? '',
+            'aluno_id': aId,
+            'nome': usr?['nome'] ?? row['aluno_nome'] ?? 'Aluno',
+            'data_inicio': dtInicioStr,
+            'data_fim': row['data_fim']?.toString(),
+            'dias_restantes': _calcularDiasRestantes(row['data_fim']),
+            'frequencia': freqPct != null ? '${freqPct.toStringAsFixed(1)}%' : 'Sem registros',
+            'frequencia_valor': freqPct,
+            'turno': turnoStr,
+          });
+        }
       }
 
       _alunos = listaAlunos;
     } catch (_) {
-      _nomeCampo = widget.campoNome ?? 'Hospital Geral de Fortaleza (HGF)';
-      _enderecoCampo = 'Av. Santos Dumont, 1200 - Fortaleza, CE';
-      _professorResponsavel = 'Prof. Dr. Roberto Silva';
-      _supervisorCampo = 'Enf. Dra. Ana Paula Santos';
-      _alunos = [
-        {
-          'alocacao_id': 'aloc-mock-1',
-          'aluno_id': 'a1000000-0000-0000-0000-000000000001',
-          'nome': 'Aluno Teste QA',
-          'data_inicio': '2026-05-28',
-          'data_fim': null,
-          'dias_restantes': 42,
-          'frequencia': '92.5%',
-          'turno': 'Manhã',
-        },
-      ];
+      _erroCarregamento = 'Não foi possível carregar o campo.';
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -216,7 +179,7 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
     }
 
     // 1. Obter ou criar turno no campo
-    String turnoId = 't1000000-0000-0000-0000-000000000001';
+    String turnoId;
     try {
       final turnosExistentes = await supabase
           .from('turnos')
@@ -242,49 +205,25 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
         turnoId = novoTurno['id'].toString();
       }
     } catch (e) {
-      debugPrint('Aviso ao obter/criar turno: $e');
+      throw Exception('Não foi possível obter ou criar o turno para este campo: $e');
+    }
+
+    if (turnoId.isEmpty) {
+      throw Exception('Não foi possível obter ou criar o turno para este campo.');
     }
 
     final dataInicioStr = DateFormat('yyyy-MM-dd').format(dataInicio);
     final dataFimStr = dataFim != null ? DateFormat('yyyy-MM-dd').format(dataFim) : null;
 
-    // 2. Insere na tabela oficial alocacoes_alunos
-    String? alocId;
-    try {
-      final res = await supabase.from('alocacoes_alunos').insert({
-        'aluno_id': alunoId,
-        'campo_id': widget.campoId,
-        'turno_id': turnoId,
-        'data_inicio': dataInicioStr,
-        'data_fim': ?dataFimStr,
-        'created_by': coordId,
-      }).select('id').maybeSingle();
-      alocId = res?['id']?.toString();
-    } catch (e) {
-      debugPrint('Aviso ao salvar alocacao em alocacoes_alunos: $e');
-    }
-
-    // 3. Persiste também em configuracoes (resiliência contra RLS em sessão de teste)
-    try {
-      final alocPayload = {
-        'id': alocId ?? DateTime.now().millisecondsSinceEpoch.toString(),
-        'aluno_id': alunoId,
-        'aluno_nome': alunoNome,
-        'campo_id': widget.campoId,
-        'turno_id': turnoId,
-        'turno_tipo': turnoTipo,
-        'data_inicio': dataInicioStr,
-        'data_fim': dataFimStr,
-        'created_at': DateTime.now().toIso8601String(),
-      };
-      await supabase.from('configuracoes').upsert({
-        'chave': 'sci_aloc_${widget.campoId}_$alunoId',
-        'valor': jsonEncode(alocPayload),
-        'descricao': 'Alocação de aluno no campo',
-      }, onConflict: 'chave');
-    } catch (e) {
-      debugPrint('Aviso ao salvar em configuracoes: $e');
-    }
+    // 2. Insere na tabela oficial alocacoes_alunos (fonte única)
+    await supabase.from('alocacoes_alunos').insert({
+      'aluno_id': alunoId,
+      'campo_id': widget.campoId,
+      'turno_id': turnoId,
+      'data_inicio': dataInicioStr,
+      'data_fim': ?dataFimStr,
+      'created_by': coordId,
+    });
 
     await _carregarDadosCampo();
   }
@@ -328,25 +267,14 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
     try {
       final supabase = ref.read(supabaseClientProvider);
 
-      if (alocId.isNotEmpty && !alocId.startsWith('aloc-mock')) {
-        await supabase
-            .from('alocacoes_alunos')
-            .update({'deleted_at': DateTime.now().toIso8601String()})
-            .eq('id', alocId);
-      } else if (alunoId.isNotEmpty) {
-        await supabase
-            .from('alocacoes_alunos')
-            .update({'deleted_at': DateTime.now().toIso8601String()})
-            .eq('campo_id', widget.campoId)
-            .eq('aluno_id', alunoId);
+      if (alocId.isEmpty) {
+        throw Exception('ID da alocação inválido.');
       }
 
-      try {
-        await supabase
-            .from('configuracoes')
-            .update({'deleted_at': DateTime.now().toIso8601String()})
-            .eq('chave', 'sci_aloc_${widget.campoId}_$alunoId');
-      } catch (_) {}
+      await supabase
+          .from('alocacoes_alunos')
+          .update({'deleted_at': DateTime.now().toUtc().toIso8601String()})
+          .eq('id', alocId);
 
       setState(() {
         _alunos.removeWhere((a) => a['aluno_id'] == alunoId);
@@ -372,52 +300,38 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
   }
 
   Future<void> _abrirModalAlocarAluno() async {
-    List<UsuarioModel> alunos = [];
+    final scaffoldMessenger = ScaffoldMessenger.of(context);
+    List<UsuarioModel> alunos;
     try {
       final supabase = ref.read(supabaseClientProvider);
       final repo = UsuariosRepository(supabase);
       alunos = await repo.listarUsuariosPorPerfil('aluno');
-    } catch (_) {}
-
-    if (alunos.isEmpty) {
-      alunos = [
-        const UsuarioModel(
-          id: 'a1000000-0000-0000-0000-000000000001',
-          nome: 'Aluno Teste QA',
-          cpf: '111.111.111-11',
-          email: 'aluno.qa@exemplo.com',
-          perfil: 'aluno',
-          ativo: true,
+    } catch (e) {
+      if (!mounted) return;
+      scaffoldMessenger.showSnackBar(
+        SnackBar(
+          content: Text('Erro ao carregar alunos: $e'),
+          backgroundColor: Colors.red,
         ),
-        const UsuarioModel(
-          id: 'a2000000-0000-0000-0000-000000000002',
-          nome: 'Carlos Souza',
-          cpf: '222.222.222-22',
-          email: 'carlos.souza@exemplo.com',
-          perfil: 'aluno',
-          ativo: true,
-        ),
-        const UsuarioModel(
-          id: 'a3000000-0000-0000-0000-000000000003',
-          nome: 'Marina Luz',
-          cpf: '333.333.333-33',
-          email: 'marina.luz@exemplo.com',
-          perfil: 'aluno',
-          ativo: true,
-        ),
-      ];
+      );
+      return;
     }
 
     if (!mounted) return;
 
-    String? alunoSelecionadoId = alunos.isNotEmpty ? alunos.first.id : null;
+    if (alunos.isEmpty) {
+      scaffoldMessenger.showSnackBar(
+        const SnackBar(content: Text('Nenhum aluno cadastrado.')),
+      );
+      return;
+    }
+
+    String? alunoSelecionadoId = alunos.first.id;
     String turnoSelecionado = 'manha';
     DateTime dataInicio = DateTime.now();
     DateTime? dataFim;
     bool definindoDataFim = false;
     bool salvando = false;
-
-    final scaffoldMessenger = ScaffoldMessenger.of(context);
 
     await showDialog<void>(
       context: context,
@@ -750,34 +664,47 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
                     final escolhido = opcoes.firstWhere((o) => o.id == selecionadoId);
                     Navigator.of(ctx).pop();
 
-                    await respService.salvarResponsaveis(
-                      campoId: widget.campoId,
-                      professorId: isProfessor ? escolhido.id : _professorId,
-                      professorNome: isProfessor ? escolhido.nome : _professorResponsavel,
-                      supervisorId: !isProfessor ? escolhido.id : _supervisorId,
-                      supervisorNome: !isProfessor ? escolhido.nome : _supervisorCampo,
-                    );
-
-                    if (mounted) {
-                      setState(() {
-                        if (isProfessor) {
-                          _professorId = escolhido.id;
-                          _professorResponsavel = escolhido.nome;
-                        } else {
-                          _supervisorId = escolhido.id;
-                          _supervisorCampo = escolhido.nome;
-                        }
-                      });
-                      scaffoldMessenger.showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            isProfessor
-                                ? 'Professor responsável atualizado para ${escolhido.nome}!'
-                                : 'Supervisor do campo atualizado para ${escolhido.nome}!',
-                          ),
-                          backgroundColor: const Color(0xFF1B6B45),
-                        ),
+                    try {
+                      await respService.salvarResponsaveis(
+                        campoId: widget.campoId,
+                        professorId: isProfessor ? escolhido.id : _professorId,
+                        professorNome: isProfessor ? escolhido.nome : _professorResponsavel,
+                        supervisorId: !isProfessor ? escolhido.id : _supervisorId,
+                        supervisorNome: !isProfessor ? escolhido.nome : _supervisorCampo,
                       );
+
+                      if (mounted) {
+                        setState(() {
+                          if (isProfessor) {
+                            _professorId = escolhido.id;
+                            _professorResponsavel = escolhido.nome;
+                          } else {
+                            _supervisorId = escolhido.id;
+                            _supervisorCampo = escolhido.nome;
+                          }
+                        });
+                        scaffoldMessenger.showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              isProfessor
+                                  ? 'Professor responsável atualizado para ${escolhido.nome}!'
+                                  : 'Supervisor do campo atualizado para ${escolhido.nome}!',
+                            ),
+                            backgroundColor: const Color(0xFF1B6B45),
+                          ),
+                        );
+                      }
+                    } catch (e) {
+                      if (mounted) {
+                        scaffoldMessenger.showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Erro ao salvar responsável: ${e.toString().replaceAll('Exception: ', '')}',
+                            ),
+                            backgroundColor: Colors.red,
+                          ),
+                        );
+                      }
                     }
                   },
                 ),
@@ -810,7 +737,31 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator(semanticsLabel: 'Carregando campo...'))
-          : SingleChildScrollView(
+          : _erroCarregamento != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.error_outline, size: 52, color: Colors.red),
+                        const SizedBox(height: 12),
+                        Text(
+                          _erroCarregamento!,
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 16),
+                        FilledButton.icon(
+                          onPressed: _carregarDadosCampo,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Tentar de novo'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : SingleChildScrollView(
               padding: const EdgeInsets.all(20.0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -932,7 +883,7 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
                               Icon(Icons.group_off_outlined, size: 48, color: Colors.grey.shade400),
                               const SizedBox(height: 12),
                               const Text(
-                                'Nenhum aluno alocado neste campo',
+                                'Nenhum aluno alocado neste campo.',
                                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                               ),
                               const SizedBox(height: 6),
@@ -965,11 +916,19 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
                       itemBuilder: (context, index) {
                         final aluno = _alunos[index];
                         final nome = aluno['nome']?.toString() ?? 'Aluno';
-                        final dataInicio = _formatDtStr(aluno['data_inicio']?.toString() ?? '');
-                        final diasRestantes = aluno['dias_restantes'] ?? 30;
-                        final freq = aluno['frequencia']?.toString() ?? '100%';
+                        final dataInicioRaw = aluno['data_inicio']?.toString() ?? '';
+                        final dataInicio = dataInicioRaw.isNotEmpty
+                            ? _formatDtStr(dataInicioRaw)
+                            : 'Não informada';
+                        final int? diasRestantes = aluno['dias_restantes'] as int?;
+                        final conclusaoTexto = diasRestantes != null
+                            ? '$diasRestantes dias restantes'
+                            : 'Sem data de término';
+                        final freq = aluno['frequencia']?.toString() ?? 'Sem registros';
+                        final double? freqValor = aluno['frequencia_valor'] as double?;
                         final turno = aluno['turno']?.toString() ?? 'Manhã';
-                        final isRisco = freq.contains('60') || freq.contains('65') || freq.contains('70');
+                        final isRisco = freqValor != null && freqValor < 75.0;
+                        final semRegistros = freqValor == null;
 
                         return Card(
                           shape: RoundedRectangleBorder(
@@ -999,7 +958,7 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
                                 children: [
                                   Text('• Início do Estágio: $dataInicio ($turno)'),
                                   Text(
-                                    '• Conclusão: $diasRestantes dias restantes',
+                                    '• Conclusão: $conclusaoTexto',
                                     style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.teal),
                                   ),
                                 ],
@@ -1015,10 +974,14 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                       decoration: BoxDecoration(
-                                        color: isRisco ? Colors.red.shade50 : Colors.green.shade50,
+                                        color: semRegistros
+                                            ? Colors.grey.shade100
+                                            : (isRisco ? Colors.red.shade50 : Colors.green.shade50),
                                         borderRadius: BorderRadius.circular(12),
                                         border: Border.all(
-                                          color: isRisco ? Colors.red.shade200 : Colors.green.shade200,
+                                          color: semRegistros
+                                              ? Colors.grey.shade300
+                                              : (isRisco ? Colors.red.shade200 : Colors.green.shade200),
                                         ),
                                       ),
                                       child: Text(
@@ -1026,7 +989,9 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
                                         style: TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.bold,
-                                          color: isRisco ? Colors.red.shade900 : Colors.green.shade900,
+                                          color: semRegistros
+                                              ? Colors.grey.shade700
+                                              : (isRisco ? Colors.red.shade900 : Colors.green.shade900),
                                         ),
                                       ),
                                     ),
@@ -1136,9 +1101,25 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
             _buildModalItem(Icons.school, 'Professor Responsável', _professorResponsavel),
             _buildModalItem(Icons.badge, 'Supervisor Local', _supervisorCampo),
             _buildModalItem(Icons.schedule, 'Turno Alocado', aluno['turno']?.toString() ?? 'Manhã'),
-            _buildModalItem(Icons.calendar_today, 'Início do Estágio', _formatDtStr(aluno['data_inicio']?.toString() ?? '')),
-            _buildModalItem(Icons.timer, 'Previsão de Conclusão', '${aluno['dias_restantes']} dias restantes'),
-            _buildModalItem(Icons.bar_chart, 'Frequência Acumulada', aluno['frequencia']?.toString() ?? '100%'),
+            _buildModalItem(
+              Icons.calendar_today,
+              'Início do Estágio',
+              (aluno['data_inicio']?.toString() ?? '').isNotEmpty
+                  ? _formatDtStr(aluno['data_inicio']!.toString())
+                  : 'Não informada',
+            ),
+            _buildModalItem(
+              Icons.timer,
+              'Previsão de Conclusão',
+              aluno['dias_restantes'] != null
+                  ? '${aluno['dias_restantes']} dias restantes'
+                  : 'Sem data de término',
+            ),
+            _buildModalItem(
+              Icons.bar_chart,
+              'Frequência Acumulada',
+              aluno['frequencia']?.toString() ?? 'Sem registros',
+            ),
             const SizedBox(height: 24),
             SizedBox(
               width: double.infinity,

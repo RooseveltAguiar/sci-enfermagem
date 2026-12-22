@@ -160,16 +160,15 @@ class ScaffoldWithNavBar extends ConsumerWidget {
 final goRouterProvider = Provider<GoRouter>((ref) {
   final authState = ref.watch(authStateProvider);
   final userProfile = ref.watch(userProfileProvider);
-  final demoProfile = ref.watch(demoProfileProvider);
 
   return GoRouter(
     initialLocation: '/login',
     redirect: (context, state) {
-      final isAuth = (authState.value?.session != null) || (demoProfile != null);
+      final isAuth = authState.value?.session != null;
       final isSplash = state.matchedLocation == '/splash';
       final isLogin = state.matchedLocation == '/login';
 
-      if (authState.isLoading && demoProfile == null) return null; // Espera resolver
+      if (authState.isLoading) return null; // Espera resolver
 
       if (!isAuth && !isLogin) {
         return '/login';

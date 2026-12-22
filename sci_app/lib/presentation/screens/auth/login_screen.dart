@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/config/app_config.dart';
 import '../../../providers/auth_provider.dart';
 
 // Formatador de CPF: 000.000.000-00
@@ -42,7 +41,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   final _passwordController = TextEditingController();
   bool _obscureText = true;
   bool _rememberCpf = true;
-  String? _selectedDemoProfile;
 
   late AnimationController _fadeController;
   late Animation<double> _fadeAnimation;
@@ -67,19 +65,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     _passwordController.dispose();
     _fadeController.dispose();
     super.dispose();
-  }
-
-  void _preFillDemo(String perfil, String cpf) {
-    setState(() {
-      _selectedDemoProfile = perfil;
-      _cpfController.text = _formatCpf(cpf);
-      _passwordController.clear();
-    });
-  }
-
-  String _formatCpf(String digits) {
-    if (digits.length != 11) return digits;
-    return '${digits.substring(0, 3)}.${digits.substring(3, 6)}.${digits.substring(6, 9)}-${digits.substring(9, 11)}';
   }
 
   bool _isFormValid() {
@@ -446,12 +431,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         ),
         const SizedBox(height: 24),
 
-        if (kModoTesteLogin) ...[
-          // Atalhos para Teste / Preenchimento Rápido (somente CPF)
-          _buildDemoCredentialsSelector(),
-          const SizedBox(height: 24),
-        ],
-
         // Alerta de Erro (caso ocorra falha no login)
         if (authState.hasError) ...[
           Container(
@@ -664,71 +643,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     ),
   );
 }
-
-  Widget _buildDemoCredentialsSelector() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(Icons.tips_and_updates_outlined,
-                size: 16, color: Colors.grey.shade600),
-            const SizedBox(width: 6),
-            Text(
-              'Acesso Rápido para Testes / Avaliação:',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: Colors.grey.shade700,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _buildQuickPill('Aluno', '11144477735'),
-            _buildQuickPill('Supervisor', '22244477760'),
-            _buildQuickPill('Professor', '33344477782'),
-            _buildQuickPill('Coordenação', '44444477700'),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildQuickPill(String label, String cpf) {
-    final isSelected = _selectedDemoProfile == label;
-    return InkWell(
-      borderRadius: BorderRadius.circular(20),
-      onTap: () => _preFillDemo(label, cpf),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? const Color(0xFF00695C)
-              : const Color(0xFF00695C).withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected
-                ? const Color(0xFF004D40)
-                : const Color(0xFF00695C).withValues(alpha: 0.25),
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-            color: isSelected ? Colors.white : const Color(0xFF00695C),
-          ),
-        ),
-      ),
-    );
-  }
 
   Widget _buildFeatureTile({
     required IconData icon,

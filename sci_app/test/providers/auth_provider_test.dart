@@ -40,21 +40,7 @@ void main() {
   });
 
   group('userProfileProvider', () {
-    test('retorna perfil do demoProfileProvider se estiver definido', () async {
-      final container = ProviderContainer(
-        overrides: [
-          supabaseClientProvider.overrideWithValue(mockSupabase),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      container.read(demoProfileProvider.notifier).state = 'coordenacao';
-      final profile = await container.read(userProfileProvider.future);
-
-      expect(profile, 'coordenacao');
-    });
-
-    test('retorna null se não há usuário logado no Supabase e demoProfile null', () async {
+    test('retorna null se não há usuário logado no Supabase', () async {
       when(() => mockAuth.currentUser).thenReturn(null);
 
       final container = ProviderContainer(
@@ -235,7 +221,7 @@ void main() {
       expect(state.error.toString(), contains('CPF ou senha incorretos.'));
     });
 
-    test('logout limpa demoProfileProvider e chama signOut', () async {
+    test('logout chama signOut', () async {
       when(() => mockAuth.signOut()).thenAnswer((_) async {});
 
       final container = ProviderContainer(
@@ -245,11 +231,9 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      container.read(demoProfileProvider.notifier).state = 'aluno';
       final notifier = container.read(authNotifierProvider.notifier);
       await notifier.logout();
 
-      expect(container.read(demoProfileProvider), isNull);
       verify(() => mockAuth.signOut()).called(1);
     });
 
@@ -264,9 +248,7 @@ void main() {
       addTearDown(container.dispose);
 
       final notifier = container.read(authNotifierProvider.notifier);
-      await notifier.logout();
-
-      expect(container.read(demoProfileProvider), isNull);
+      await expectLater(notifier.logout(), completes);
     });
   });
 }

@@ -104,10 +104,13 @@ final relatorioProvider = StateNotifierProvider.autoDispose
   return RelatorioNotifier(tipo, repository);
 });
 
-double extrairPercentualFrequencia(Map<String, dynamic> row) {
-  final raw = (row['percentual'] ?? row['frequencia'] ?? row['taxa_presenca'] ?? '100').toString();
+double? extrairPercentualFrequencia(Map<String, dynamic> row) {
+  final rawVal = row['percentual'] ?? row['frequencia'] ?? row['taxa_presenca'];
+  if (rawVal == null) return null;
+  final raw = rawVal.toString().trim();
+  if (raw.isEmpty || raw == '—' || raw == '-') return null;
   final clean = raw.replaceAll('%', '').replaceAll(',', '.').trim();
-  return double.tryParse(clean) ?? 100.0;
+  return double.tryParse(clean);
 }
 
 String _formatarTurnoLabel(String t) {
@@ -204,9 +207,11 @@ List<Map<String, dynamic>> agruparFrequenciaPorUsuario(
 
     final int presentes = validadas + ratificadas;
     final int totalAvaliadas = presentes + ausentes;
-    final double pct = totalAvaliadas == 0 ? 100.0 : (presentes / totalAvaliadas) * 100.0;
-    final String pctStr = '${pct.toStringAsFixed(0)}%';
-    final String situacao = pct < 75.0 ? 'Atenção < 75%' : 'Regular ≥ 75%';
+    final double? pct = totalAvaliadas == 0 ? null : (presentes / totalAvaliadas) * 100.0;
+    final String? pctStr = pct != null ? '${pct.toStringAsFixed(0)}%' : null;
+    final String situacao = pct == null
+        ? 'Sem registros'
+        : (pct < 75.0 ? 'Atenção < 75%' : 'Regular ≥ 75%');
 
     resultado.add({
       'aluno_id': alunoId,

@@ -56,14 +56,9 @@ class _RelatorioScreenState extends ConsumerState<RelatorioScreen> {
     }
   }
 
-  double _extrairPercentual(Map<String, dynamic> row) {
-    final raw = (row['percentual'] ?? row['frequencia'] ?? row['taxa_presenca'] ?? '100').toString();
-    final clean = raw.replaceAll('%', '').replaceAll(',', '.').trim();
-    return double.tryParse(clean) ?? 100.0;
-  }
-
   bool _isAbaixo75(Map<String, dynamic> row) {
-    return _extrairPercentual(row) < 75.0;
+    final pct = extrairPercentualFrequencia(row);
+    return pct != null && pct < 75.0;
   }
 
   Future<void> _selecionarPeriodo() async {
@@ -134,8 +129,9 @@ class _RelatorioScreenState extends ConsumerState<RelatorioScreen> {
   }
 
   String _formatCellValue(String col, dynamic val) {
-    if (val == null) return '-';
+    if (val == null) return col.toLowerCase() == 'percentual' ? '—' : '-';
     final valStr = val.toString().trim();
+    if (valStr.isEmpty && col.toLowerCase() == 'percentual') return '—';
     if (col.toLowerCase().contains('data') || col.toLowerCase().contains('created_at')) {
       try {
         final dt = DateTime.parse(valStr);

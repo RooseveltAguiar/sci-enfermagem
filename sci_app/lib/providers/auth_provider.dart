@@ -11,15 +11,8 @@ final authStateProvider = StreamProvider<AuthState>((ref) {
   return ref.watch(supabaseClientProvider).auth.onAuthStateChange;
 });
 
-// Mantidos temporariamente (não são preenchidos no login; ver relatório do Pacote 02)
-final demoProfileProvider = StateProvider<String?>((ref) => null);
-final demoUserNomeProvider = StateProvider<String?>((ref) => null);
-
 // Provedor que busca o perfil (ator) logado diretamente na tabela public.usuarios
 final userProfileProvider = FutureProvider<String?>((ref) async {
-  final demoPerfil = ref.watch(demoProfileProvider);
-  if (demoPerfil != null) return demoPerfil;
-
   final supabase = ref.watch(supabaseClientProvider);
   final user = supabase.auth.currentUser;
 
@@ -61,8 +54,6 @@ class AuthNotifier extends StateNotifier<AsyncValue<void>> {
         throw Exception('CPF ou senha incorretos.');
       }
 
-      _ref.read(demoProfileProvider.notifier).state = null;
-      _ref.read(demoUserNomeProvider.notifier).state = null;
       _ref.invalidate(userProfileProvider);
       _ref.invalidate(usuarioAtualProvider);
       state = const AsyncData(null);
@@ -72,8 +63,6 @@ class AuthNotifier extends StateNotifier<AsyncValue<void>> {
   }
 
   Future<void> logout() async {
-    _ref.read(demoProfileProvider.notifier).state = null;
-    _ref.read(demoUserNomeProvider.notifier).state = null;
     _ref.invalidate(userProfileProvider);
     _ref.invalidate(usuarioAtualProvider);
     try {
@@ -91,9 +80,8 @@ final usuarioAtualProvider = FutureProvider.autoDispose<Map<String, String>>((re
   final supabase = ref.watch(supabaseClientProvider);
   final user = supabase.auth.currentUser;
   final perfil = await ref.watch(userProfileProvider.future);
-  final demoNome = ref.watch(demoUserNomeProvider);
 
-  String nome = demoNome ?? '';
+  String nome = '';
   String perfilNome = 'Aluno';
 
   switch (perfil?.toLowerCase().trim()) {
@@ -113,7 +101,7 @@ final usuarioAtualProvider = FutureProvider.autoDispose<Map<String, String>>((re
       break;
   }
 
-  if (nome.isEmpty && user != null) {
+  if (user != null) {
     try {
       final res = await supabase
           .from('usuarios')

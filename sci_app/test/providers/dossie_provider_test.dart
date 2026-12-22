@@ -246,6 +246,16 @@ void main() {
         },
       ]));
 
+      when(() => mockSupabase.rpc('fn_compilar_dados_aluno', params: any(named: 'params')))
+          .thenAnswer((_) => FakePostgrestRpcFilterBuilder({
+                'percentual_frequencia': 90.0,
+                'atividades_registradas': 3,
+                'atividades_validadas': 2,
+                'nota_media_do_interno': null,
+                'nota_autoavaliacao': null,
+                'termos_aceitos': true,
+              }));
+
       final container = ProviderContainer(
         overrides: [
           supabaseClientProvider.overrideWithValue(mockSupabase),
@@ -332,6 +342,38 @@ void main() {
       expect(
         () => container.read(dossieAlunoProvider(param).future),
         throwsA(isA<Exception>()),
+      );
+    });
+
+    test('falha em fn_compilar_dados_aluno lança erro em vez de mostrar 100%', () async {
+      final mockUsuariosBuilder = MockSupabaseQueryBuilder();
+
+      when(() => mockSupabase.from('usuarios')).thenAnswer((_) => mockUsuariosBuilder);
+      when(() => mockUsuariosBuilder.select('*')).thenAnswer((_) => FakePostgrestFilterBuilder({
+        'id': 'aluno_err',
+        'nome': 'Ana Silva',
+        'cpf': '12345678901',
+        'ativo': true,
+      }));
+      when(() => mockSupabase.rpc('fn_compilar_dados_aluno', params: any(named: 'params')))
+          .thenThrow(const PostgrestException(message: 'RPC indisponível'));
+
+      final container = ProviderContainer(
+        overrides: [
+          supabaseClientProvider.overrideWithValue(mockSupabase),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final param = (
+        alunoId: 'aluno_err',
+        dataInicio: DateTime(2026, 1, 1),
+        dataFim: DateTime(2026, 6, 30),
+      );
+
+      expect(
+        () => container.read(dossieAlunoProvider(param).future),
+        throwsA(isA<Object>()),
       );
     });
   });

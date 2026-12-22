@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,15 +9,131 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 class MockSupabaseClient extends Mock implements SupabaseClient {}
 class MockSupabaseQueryBuilder extends Mock implements SupabaseQueryBuilder {}
-class MockPostgrestFilterBuilder extends Mock
-    implements PostgrestFilterBuilder<List<Map<String, dynamic>>> {}
+
+class FakeFilterBuilder extends Fake
+    implements PostgrestFilterBuilder<List<Map<String, dynamic>>> {
+  final List<Map<String, dynamic>> _listValue;
+  final Map<String, dynamic>? _singleValue;
+
+  FakeFilterBuilder({
+    this._listValue = const [],
+    this._singleValue,
+  });
+
+  @override
+  PostgrestFilterBuilder<List<Map<String, dynamic>>> eq(String column, Object value) => this;
+
+  @override
+  PostgrestFilterBuilder<List<Map<String, dynamic>>> isFilter(String column, Object? value) => this;
+
+  @override
+  PostgrestTransformBuilder<List<Map<String, dynamic>>> order(
+    String column, {
+    bool ascending = true,
+    bool nullsFirst = false,
+    String? referencedTable,
+  }) =>
+      FakeListTransformBuilder(_listValue);
+
+  @override
+  PostgrestTransformBuilder<List<Map<String, dynamic>>> limit(
+    int count, {
+    String? referencedTable,
+  }) =>
+      FakeListTransformBuilder(_listValue);
+
+  @override
+  PostgrestTransformBuilder<Map<String, dynamic>?> maybeSingle() =>
+      FakeMaybeSingleTransformBuilder(_singleValue);
+
+  @override
+  Future<R> then<R>(
+    FutureOr<R> Function(List<Map<String, dynamic>> value) onValue, {
+    Function? onError,
+  }) =>
+      Future.value(_listValue).then(onValue, onError: onError);
+}
+
+class FakeListTransformBuilder extends Fake
+    implements PostgrestTransformBuilder<List<Map<String, dynamic>>> {
+  final List<Map<String, dynamic>> _value;
+  FakeListTransformBuilder(this._value);
+
+  @override
+  Future<R> then<R>(
+    FutureOr<R> Function(List<Map<String, dynamic>> value) onValue, {
+    Function? onError,
+  }) =>
+      Future.value(_value).then(onValue, onError: onError);
+}
+
+class FakeMaybeSingleTransformBuilder extends Fake
+    implements PostgrestTransformBuilder<Map<String, dynamic>?> {
+  final Map<String, dynamic>? _value;
+  FakeMaybeSingleTransformBuilder(this._value);
+
+  @override
+  Future<R> then<R>(
+    FutureOr<R> Function(Map<String, dynamic>? value) onValue, {
+    Function? onError,
+  }) =>
+      Future.value(_value).then(onValue, onError: onError);
+}
+
+MockSupabaseClient _buildMockSupabase({
+  List<Map<String, dynamic>> alunosCadastrados = const [],
+}) {
+  final mockSupabase = MockSupabaseClient();
+  final camposBuilder = MockSupabaseQueryBuilder();
+  final profBuilder = MockSupabaseQueryBuilder();
+  final supBuilder = MockSupabaseQueryBuilder();
+  final freqBuilder = MockSupabaseQueryBuilder();
+  final alocBuilder = MockSupabaseQueryBuilder();
+  final usuariosBuilder = MockSupabaseQueryBuilder();
+
+  when(() => mockSupabase.from('campos_estagio')).thenAnswer((_) => camposBuilder);
+  when(() => camposBuilder.select()).thenAnswer(
+    (_) => FakeFilterBuilder(
+      singleValue: {
+        'id': 'campo-123',
+        'nome': 'Hospital Geral de Teste',
+        'endereco': 'Rua Exemplo, 100',
+      },
+    ),
+  );
+
+  when(() => mockSupabase.from('professor_turmas')).thenAnswer((_) => profBuilder);
+  when(() => profBuilder.select(any())).thenAnswer((_) => FakeFilterBuilder());
+
+  when(() => mockSupabase.from('supervisor_campos')).thenAnswer((_) => supBuilder);
+  when(() => supBuilder.select(any())).thenAnswer((_) => FakeFilterBuilder());
+
+  when(() => mockSupabase.from('vw_percentual_frequencia')).thenAnswer((_) => freqBuilder);
+  when(() => freqBuilder.select(any())).thenAnswer((_) => FakeFilterBuilder());
+
+  when(() => mockSupabase.from('alocacoes_alunos')).thenAnswer((_) => alocBuilder);
+  when(() => alocBuilder.select(any())).thenAnswer((_) => FakeFilterBuilder());
+
+  when(() => mockSupabase.from('usuarios')).thenAnswer((_) => usuariosBuilder);
+  when(() => usuariosBuilder.select()).thenAnswer(
+    (_) => FakeFilterBuilder(listValue: alunosCadastrados),
+  );
+
+  return mockSupabase;
+}
 
 void main() {
-  testWidgets('CampoDetalhesScreen exibe botao Alocar Aluno e lista de alunos',
+  testWidgets(
+      'Sem alocação mostra "Nenhum aluno alocado neste campo." e nenhum nome inventado',
       (WidgetTester tester) async {
+    final mockSupabase = _buildMockSupabase();
+
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
+      ProviderScope(
+        overrides: [
+          supabaseClientProvider.overrideWithValue(mockSupabase),
+        ],
+        child: const MaterialApp(
           home: CampoDetalhesScreen(
             campoId: 'campo-123',
             campoNome: 'Hospital Geral de Teste',
@@ -30,14 +147,38 @@ void main() {
     expect(find.text('Detalhes do Campo'), findsOneWidget);
     expect(find.text('Hospital Geral de Teste'), findsOneWidget);
     expect(find.text('Alocar Aluno'), findsOneWidget);
-    expect(find.textContaining('Alunos Alocados'), findsOneWidget);
+    expect(find.text('Nenhum aluno alocado neste campo.'), findsOneWidget);
+
+    // Nenhum dado inventado deve aparecer
+    expect(find.textContaining('Aluno Teste QA'), findsNothing);
+    expect(find.textContaining('Roberto Silva'), findsNothing);
+    expect(find.textContaining('Ana Paula Santos'), findsNothing);
+    expect(find.textContaining('HGF'), findsNothing);
+    expect(find.textContaining('Carlos Souza'), findsNothing);
+    expect(find.textContaining('Marina Luz'), findsNothing);
   });
 
-  testWidgets('CampoDetalhesScreen abre modal de Alocar Aluno ao clicar no botao',
+  testWidgets('CampoDetalhesScreen abre modal de Alocar Aluno quando há alunos cadastrados',
       (WidgetTester tester) async {
+    final mockSupabase = _buildMockSupabase(
+      alunosCadastrados: [
+        {
+          'id': 'real-aluno-1',
+          'nome': 'Beatriz Mendes',
+          'cpf': '12345678901',
+          'email': 'beatriz@sci.uece.br',
+          'perfil': 'aluno',
+          'ativo': true,
+        },
+      ],
+    );
+
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
+      ProviderScope(
+        overrides: [
+          supabaseClientProvider.overrideWithValue(mockSupabase),
+        ],
+        child: const MaterialApp(
           home: CampoDetalhesScreen(
             campoId: 'campo-123',
             campoNome: 'Hospital Geral de Teste',

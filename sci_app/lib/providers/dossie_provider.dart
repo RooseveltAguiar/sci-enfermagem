@@ -152,16 +152,15 @@ final dossieAlunoProvider = FutureProvider.family.autoDispose<DossieAlunoData, D
   final results = await Future.wait([
     // 1: RPC fn_compilar_dados_aluno (Resumo Acadêmico)
     () async {
-      try {
-        final res = await supabase.rpc('fn_compilar_dados_aluno', params: {
-          'p_aluno_id': alunoId,
-          'p_data_inicio': param.dataInicio.toIso8601String().split('T').first,
-          'p_data_fim': param.dataFim.toIso8601String().split('T').first,
-        }).maybeSingle();
-        return res != null ? Map<String, dynamic>.from(res as Map) : null;
-      } catch (_) {
-        return null;
+      final res = await supabase.rpc('fn_compilar_dados_aluno', params: {
+        'p_aluno_id': alunoId,
+        'p_data_inicio': param.dataInicio.toIso8601String().split('T').first,
+        'p_data_fim': param.dataFim.toIso8601String().split('T').first,
+      }).maybeSingle();
+      if (res == null) {
+        throw Exception('Não foi possível carregar o dossiê.');
       }
+      return Map<String, dynamic>.from(res as Map);
     }(),
 
     // 2: Banco de Horas do Aluno
@@ -210,16 +209,10 @@ final dossieAlunoProvider = FutureProvider.family.autoDispose<DossieAlunoData, D
   final conflitosListRaw = results[3] as List? ?? [];
 
   // 1: Resumo Acadêmico
-  final resumoData = rpcRes != null
-      ? ResumoAcademicoData.fromJson(rpcRes)
-      : const ResumoAcademicoData(
-          percentualFrequencia: 100.0,
-          atividadesRegistradas: 0,
-          atividadesValidadas: 0,
-          notaMediaDoInterno: null,
-          notaAutoavaliacao: null,
-          termosAceitos: true,
-        );
+  if (rpcRes == null) {
+    throw Exception('Não foi possível carregar o dossiê.');
+  }
+  final resumoData = ResumoAcademicoData.fromJson(rpcRes);
 
   // 2: Banco de Horas
   final bancoHorasData = bancoMap != null

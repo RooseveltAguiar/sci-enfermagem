@@ -35,7 +35,10 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
 
     final agrupados = agruparFrequenciaPorUsuario(freqState.dados);
     final alunosEmRisco = agrupados
-        .where((r) => extrairPercentualFrequencia(r) < 75.0)
+        .where((r) {
+          final pct = extrairPercentualFrequencia(r);
+          return pct != null && pct < 75.0;
+        })
         .toList();
 
     final abaixo75Count = freqState.loading ? '...' : alunosEmRisco.length.toString();
@@ -361,7 +364,7 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
   }) {
     final theme = Theme.of(context);
     final nome = (aluno['aluno_nome'] ?? 'Aluno').toString();
-    final freq = (aluno['percentual'] ?? '0%').toString();
+    final freq = aluno['percentual']?.toString() ?? '—';
     final campo = (aluno['campo_nome'] ?? '-').toString();
     final turno = (aluno['turno_tipo'] ?? '-').toString();
     final resumoValidados = (aluno['_resumo_validados'] ?? '').toString();
@@ -440,7 +443,7 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
     required Map<String, dynamic> aluno,
   }) {
     final nome = (aluno['aluno_nome'] ?? 'Aluno').toString();
-    final freq = (aluno['percentual'] ?? '0%').toString();
+    final freq = aluno['percentual']?.toString() ?? '—';
     final campo = (aluno['campo_nome'] ?? '-').toString();
     final turno = (aluno['turno_tipo'] ?? '-').toString();
     final resumoValidados = (aluno['_resumo_validados'] ?? '').toString();

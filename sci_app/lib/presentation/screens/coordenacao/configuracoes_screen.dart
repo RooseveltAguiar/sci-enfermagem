@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../widgets/confirmation_bottom_sheet.dart';
 import '../../widgets/logout_button.dart';
 
@@ -76,7 +77,17 @@ class ConfiguracoesScreen extends ConsumerWidget {
               ),
             ),
             
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.checklist_outlined, color: Colors.teal),
+                title: const Text('Atividades padrão', style: TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: const Text('Gerencie a lista de procedimentos disponíveis para registro pelos alunos.'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/coordenacao/atividades-padrao'),
+              ),
+            ),
+            const SizedBox(height: 16),
             Card(
               color: Colors.red.shade50,
               child: ListTile(

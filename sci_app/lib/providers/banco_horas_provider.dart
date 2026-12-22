@@ -143,21 +143,31 @@ class ConfiguracaoJornada {
 
 final configuracoesJornadaProvider = FutureProvider.autoDispose<ConfiguracaoJornada>((ref) async {
   final supabase = ref.read(supabaseClientProvider);
+  double diaria = 6.0;
+  double extra = 2.0;
   try {
     final response = await supabase
         .from('configuracoes')
-        .select('*')
-        .maybeSingle();
+        .select('chave, valor')
+        .inFilter('chave', ['carga_horaria_diaria_horas', 'carga_horaria_extra_max_horas'])
+        .isFilter('deleted_at', null);
 
-    if (response != null) {
-      final diaria = (response['carga_horaria_diaria_horas'] as num?)?.toDouble() ?? 6.0;
-      final extra = (response['carga_horaria_extra_max_horas'] as num?)?.toDouble() ?? 2.0;
-      return ConfiguracaoJornada(
-        cargaHorariaDiariaHoras: diaria,
-        cargaHorariaExtraMaxHoras: extra,
-      );
+    for (final raw in (response as List)) {
+      final row = Map<String, dynamic>.from(raw as Map);
+      final chave = row['chave']?.toString();
+      final valorStr = row['valor']?.toString().replaceAll(',', '.').trim();
+      final parsed = valorStr != null ? double.tryParse(valorStr) : null;
+      if (parsed == null) continue;
+      if (chave == 'carga_horaria_diaria_horas') {
+        diaria = parsed;
+      } else if (chave == 'carga_horaria_extra_max_horas') {
+        extra = parsed;
+      }
     }
   } catch (_) {}
 
-  return const ConfiguracaoJornada();
+  return ConfiguracaoJornada(
+    cargaHorariaDiariaHoras: diaria,
+    cargaHorariaExtraMaxHoras: extra,
+  );
 });

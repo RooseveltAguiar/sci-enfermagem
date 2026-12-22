@@ -733,19 +733,13 @@ class NotificacoesNotifier extends StateNotifier<AsyncValue<List<Notificacao>>> 
       return;
     }
 
-    // Se for um UUID real da tabela notificacoes, marca como lida via RPC e update direto
+    // Se for um UUID real da tabela notificacoes, marca como lida direto via UPDATE
     if (!id.startsWith('aval-') &&
         !id.startsWith('ativ-') &&
         !id.startsWith('freqhist-') &&
         !id.startsWith('notif-')) {
-      try {
-        final supabase = ref.read(supabaseClientProvider);
-        try {
-          await supabase.rpc('fn_marcar_notificacao_lida', params: {'p_id': id});
-        } catch (_) {
-          await supabase.from('notificacoes').update({'lida': true}).eq('id', id);
-        }
-      } catch (_) {}
+      final supabase = ref.read(supabaseClientProvider);
+      await supabase.from('notificacoes').update({'lida': true}).eq('id', id);
     }
   }
 

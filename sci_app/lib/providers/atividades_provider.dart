@@ -108,35 +108,29 @@ class AtividadesAlunoNotifier extends StateNotifier<AsyncValue<List<Map<String, 
     if (user != null) {
       final userId = user.id as String;
 
-      // Buscar alocação do aluno no Supabase
-      Map<String, dynamic>? alocRes;
-      try {
-        alocRes = await supabase
-            .from('alocacoes_alunos')
-            .select('id')
-            .eq('aluno_id', userId)
-            .isFilter('deleted_at', null)
-            .limit(1)
-            .maybeSingle();
-      } catch (_) {}
+      final agoraFortaleza = DateTime.now().toUtc().subtract(const Duration(hours: 3));
+      final hojeStr = '${agoraFortaleza.year.toString().padLeft(4, '0')}-'
+          '${agoraFortaleza.month.toString().padLeft(2, '0')}-'
+          '${agoraFortaleza.day.toString().padLeft(2, '0')}';
+
+      // Buscar alocação vigente hoje do aluno em alocacoes_alunos (fuso America/Fortaleza)
+      final alocRes = await supabase
+          .from('alocacoes_alunos')
+          .select('id')
+          .eq('aluno_id', userId)
+          .isFilter('deleted_at', null)
+          .lte('data_inicio', hojeStr)
+          .or('data_fim.is.null,data_fim.gte.$hojeStr')
+          .order('data_inicio', ascending: false)
+          .limit(1)
+          .maybeSingle();
 
       if (alocRes == null) {
-        try {
-          alocRes = await supabase
-              .from('alocacoes')
-              .select('id')
-              .eq('aluno_id', userId)
-              .limit(1)
-              .maybeSingle();
-        } catch (_) {}
-      }
-
-      if (alocRes == null) {
-        throw Exception('Nenhuma alocação de estágio ativa encontrada para o aluno.');
+        throw Exception('Você não tem alocação ativa hoje. Procure a coordenação.');
       }
 
       final alocacaoId = alocRes['id'] as String;
-      final todayStr = DateTime.now().toIso8601String().split('T')[0];
+      final todayStr = hojeStr;
       final payload = <Map<String, dynamic>>[];
 
       // 1. Atividades Padrão enviadas diretamente por ID
@@ -163,17 +157,6 @@ class AtividadesAlunoNotifier extends StateNotifier<AsyncValue<List<Map<String, 
             }
           }
         } catch (_) {}
-
-        if (nomeToIdMap.isEmpty) {
-          try {
-            final listRes = await supabase.from('lista_atividades').select('id, nome');
-            for (final item in (listRes as List)) {
-              if (item['nome'] != null && item['id'] != null) {
-                nomeToIdMap[item['nome'].toString().trim().toLowerCase()] = item['id'].toString();
-              }
-            }
-          } catch (_) {}
-        }
 
         for (final item in selecionadas) {
           var listaId = nomeToIdMap[item.trim().toLowerCase()];

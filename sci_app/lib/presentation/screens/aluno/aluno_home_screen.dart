@@ -83,16 +83,16 @@ class _AlunoHomeScreenState extends ConsumerState<AlunoHomeScreen> {
           children: [
             usuarioAsync.when(
               data: (usr) => Text(
-                usr['nome'] ?? 'Aluno Teste QA',
+                usr['nome'] ?? 'Aluno',
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 overflow: TextOverflow.ellipsis,
               ),
               loading: () => const Text(
-                'Aluno Teste QA',
+                '',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
-              error: (_, __) => const Text(
-                'Aluno Teste QA',
+              error: (_, _) => const Text(
+                'Aluno',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
             ),
