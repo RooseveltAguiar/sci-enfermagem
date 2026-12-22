@@ -200,14 +200,17 @@ class FrequenciaNotifier extends StateNotifier<AsyncValue<List<Frequencia>>> {
   Future<void> ratificarAbono(String id) async {
     try {
       final supabase = ref.read(supabaseClientProvider);
-      final userId = supabase.auth.currentUser?.id;
-      await supabase.from('ratificacoes').insert({
-        'frequencia_id': id,
-        'ratificado_por': userId,
-        'created_by': userId,
-        'decisao': 'ratificado',
-      });
+      await supabase.rpc(
+        'fn_ratificar_abono',
+        params: {
+          'p_frequencia_id': id,
+          'p_decisao': 'ratificado',
+        },
+      );
       _removerDaLista(id);
+    } on PostgrestException catch (e) {
+      final cleaned = e.message.replaceFirst(RegExp(r'^SCI:\s*'), '').trim();
+      throw Exception(cleaned.isNotEmpty ? cleaned : e.message);
     } catch (e) {
       rethrow;
     }
@@ -216,15 +219,18 @@ class FrequenciaNotifier extends StateNotifier<AsyncValue<List<Frequencia>>> {
   Future<void> recusarAbono(String id, String justificativa) async {
     try {
       final supabase = ref.read(supabaseClientProvider);
-      final userId = supabase.auth.currentUser?.id;
-      await supabase.from('ratificacoes').insert({
-        'frequencia_id': id,
-        'ratificado_por': userId,
-        'created_by': userId,
-        'decisao': 'recusado',
-        'justificativa': justificativa,
-      });
+      await supabase.rpc(
+        'fn_ratificar_abono',
+        params: {
+          'p_frequencia_id': id,
+          'p_decisao': 'recusado',
+          'p_justificativa': justificativa.trim(),
+        },
+      );
       _removerDaLista(id);
+    } on PostgrestException catch (e) {
+      final cleaned = e.message.replaceFirst(RegExp(r'^SCI:\s*'), '').trim();
+      throw Exception(cleaned.isNotEmpty ? cleaned : e.message);
     } catch (e) {
       rethrow;
     }

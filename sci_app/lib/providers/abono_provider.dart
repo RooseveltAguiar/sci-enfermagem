@@ -50,7 +50,7 @@ class AbonoNotifier extends StateNotifier<AsyncValue<void>> {
       }
 
       try {
-        await supabase.rpc('fn_criar_abono', params: {
+        await supabase.rpc('fn_registrar_abono', params: {
           'p_frequencia_id': frequenciaId,
           'p_justificativa': justificativa,
           'p_nome_arquivo': nomeOriginal,
@@ -60,18 +60,19 @@ class AbonoNotifier extends StateNotifier<AsyncValue<void>> {
         });
       } catch (e) {
         await supabase.storage.from('documentos-abono').remove([filePath]);
-        final msg = e.toString().toLowerCase();
-        if (msg.contains('perfil_nao_autorizado')) {
-          throw Exception('Acesso negado: apenas supervisores e professores podem abonar faltas.');
-        } else if (msg.contains('fora_do_escopo_supervisor')) {
-          throw Exception('Acesso negado: este aluno não está alocado ao seu campo de estágio.');
+        if (e is PostgrestException) {
+          final cleaned = e.message.replaceFirst(RegExp(r'^SCI:\s*'), '').trim();
+          throw Exception(cleaned.isNotEmpty ? cleaned : e.message);
         }
-        rethrow;
+        final raw = e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+        final cleaned = raw.replaceFirst(RegExp(r'^SCI:\s*'), '').trim();
+        throw Exception(cleaned.isNotEmpty ? cleaned : raw);
       }
 
       state = const AsyncData(null);
     } catch (e, stack) {
       state = AsyncError(e, stack);
+      rethrow;
     }
   }
 }

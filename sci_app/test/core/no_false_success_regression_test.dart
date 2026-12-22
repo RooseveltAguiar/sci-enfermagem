@@ -114,9 +114,9 @@ void main() {
       // 2. Mock da exclusão/reversão no Storage
       when(() => mockFileApi.remove(any<List<String>>())).thenAnswer((_) async => []);
 
-      // 3. RPC fn_criar_abono no PostgreSQL falha
-      when(() => mockSupabase.rpc('fn_criar_abono', params: any(named: 'params')))
-          .thenThrow(const PostgrestException(message: 'fora_do_escopo_supervisor'));
+      // 3. RPC fn_registrar_abono no PostgreSQL falha
+      when(() => mockSupabase.rpc('fn_registrar_abono', params: any(named: 'params')))
+          .thenThrow(const PostgrestException(message: 'SCI: você não é professor do campo desta frequência.'));
 
       final container = ProviderContainer(
         overrides: [
@@ -127,18 +127,28 @@ void main() {
 
       final notifier = container.read(abonoProvider.notifier);
 
-      await notifier.solicitarAbono(
-        frequenciaId: 'freq_1',
-        justificativa: 'Justificativa valida de teste de abono',
-        documento: mockFile,
+      await expectLater(
+        () => notifier.solicitarAbono(
+          frequenciaId: 'freq_1',
+          justificativa: 'Justificativa valida de teste de abono',
+          documento: mockFile,
+        ),
+        throwsA(
+          predicate(
+            (e) =>
+                e.toString().contains('você não é professor do campo desta frequência.') &&
+                !e.toString().contains('SCI:'),
+          ),
+        ),
       );
 
       // VERIFICAÇÃO 1: A exclusão de reversão do anexo no Storage foi invocada de fato?
       verify(() => mockFileApi.remove(any<List<String>>())).called(1);
 
-      // VERIFICAÇÃO 2: O provider está em estado de erro (sem falso sucesso)?
+      // VERIFICAÇÃO 2: O provider está em estado de erro (sem falso sucesso) e sem prefixo SCI:?
       expect(notifier.state.hasError, isTrue);
-      expect(notifier.state.error.toString(), contains('Acesso negado: este aluno não está alocado ao seu campo de estágio.'));
+      expect(notifier.state.error.toString(), contains('você não é professor do campo desta frequência.'));
+      expect(notifier.state.error.toString(), isNot(contains('SCI:')));
     });
 
     test('avaliacoes — lança exceção ao tentar salvar rascunho com falha no banco', () async {

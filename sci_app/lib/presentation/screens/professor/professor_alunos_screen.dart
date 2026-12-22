@@ -224,6 +224,14 @@ class _ProfessorAlunosScreenState extends ConsumerState<ProfessorAlunosScreen> {
                   },
                 ),
                 ListTile(
+                  leading: const Icon(Icons.event_busy_outlined, color: Colors.orange),
+                  title: const Text('Faltas do aluno'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    context.push('/professor/alunos/${aluno.alunoId}/faltas');
+                  },
+                ),
+                ListTile(
                   leading: const Icon(Icons.folder_shared_outlined, color: Color(0xFF005A9C)),
                   title: const Text('Ver Dossiê do Aluno'),
                   onTap: () {

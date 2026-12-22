@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../providers/avaliacoes_provider.dart';
 import '../../../providers/campos_provider.dart';
+import '../../../providers/frequencia_provider.dart';
 import '../../../providers/relatorios_provider.dart';
 import '../../../providers/usuarios_provider.dart';
 import '../../widgets/logout_button.dart';
@@ -17,6 +18,12 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
     final camposAsync = ref.watch(camposProvider);
     final avaliacoesAsync = ref.watch(avaliacoesProvider);
     final freqState = ref.watch(relatorioProvider('frequencia'));
+    final pendentesRatificacaoAsync = ref.watch(pendentesRatificacaoProvider);
+
+    final abonosPendentesCount = pendentesRatificacaoAsync.maybeWhen(
+      data: (list) => list.length,
+      orElse: () => 0,
+    );
 
     final totalAlunosCount = alunosAsync.maybeWhen(
       data: (list) => list.where((u) => u.ativo).length.toString(),
@@ -131,6 +138,66 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
                   ],
                 );
               },
+            ),
+
+            const SizedBox(height: 16),
+
+            // Cartão de Abonos para Ratificar
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => context.push('/coordenacao/abonos'),
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: theme.cardColor,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: Colors.blue.withValues(alpha: 0.25), width: 1.5),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.blue.withValues(alpha: 0.05),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.blue.withValues(alpha: 0.12),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.gavel_rounded, color: Color(0xFF1D4ED8), size: 22),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Abonos para ratificar ($abonosPendentesCount)',
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Analise atestados registrados pelos professores e ratifique ou recuse.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: theme.textTheme.bodySmall?.color?.withValues(alpha: 0.7),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, color: Colors.grey),
+                    ],
+                  ),
+                ),
+              ),
             ),
 
             const SizedBox(height: 36),

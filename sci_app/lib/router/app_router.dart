@@ -21,12 +21,14 @@ import '../presentation/screens/supervisor/validar_detalhe_screen.dart';
 
 // -- Professor
 import '../presentation/screens/professor/professor_alunos_screen.dart';
+import '../presentation/screens/professor/faltas_aluno_screen.dart';
 
 // -- Coordenacao
 import '../presentation/screens/coordenacao/coordenacao_home_screen.dart';
 import '../presentation/screens/coordenacao/campos_estagio_screen.dart';
 import '../presentation/screens/coordenacao/campo_form_screen.dart';
 import '../presentation/screens/coordenacao/campo_detalhes_screen.dart';
+import '../presentation/screens/coordenacao/abonos_ratificar_screen.dart';
 
 // -- Shared
 import '../presentation/screens/shared/notificacoes_screen.dart';
@@ -664,6 +666,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         path: '/coordenacao/atividades-padrao',
         builder: (context, state) => const AtividadesPadraoScreen(),
       ),
+      GoRoute(
+        path: '/coordenacao/abonos',
+        builder: (context, state) => const AbonosRatificarScreen(),
+      ),
 
       // -- Sprint 3: Avaliações (Rotas compartilhadas / standalone)
       GoRoute(
@@ -775,6 +781,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/professor/alunos/:alunoId/dossie',
         builder: (context, state) => DossieAlunoScreen(alunoId: state.pathParameters['alunoId']!),
+      ),
+      GoRoute(
+        path: '/professor/alunos/:alunoId/faltas',
+        builder: (context, state) => FaltasAlunoScreen(alunoId: state.pathParameters['alunoId']!),
       ),
       GoRoute(
         path: '/coordenacao/alunos/:alunoId/dossie',

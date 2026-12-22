@@ -189,7 +189,7 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
                     ),
                   ),
 
-                  // Barra de Ações (Validar, Rejeitar, Ratificar ou Solicitar Abono)
+                  // Barra de Ações (Validar, Rejeitar, Ratificar ou Registrar Abono)
                   _buildBottomActions(context, ref, statusAtual, userProfile, isAvaliador),
                 ],
               );
@@ -210,10 +210,11 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
     bool isAvaliador,
   ) {
     final podeValidar = isAvaliador && statusAtual == 'pendente_validacao';
-    final podeRatificar = isAvaliador && statusAtual == 'abonado_pend_ratificacao';
-    final podeSolicitarAbono = (statusAtual == 'ausente' || statusAtual == 'rejeitado') && userProfile == 'aluno';
+    final podeRatificar = userProfile == 'coordenacao' && statusAtual == 'abonado_pend_ratificacao';
+    final podeRegistrarAbono =
+        userProfile == 'professor' && (statusAtual == 'ausente' || statusAtual == 'rejeitado');
 
-    if (!podeValidar && !podeRatificar && !podeSolicitarAbono) {
+    if (!podeValidar && !podeRatificar && !podeRegistrarAbono) {
       return Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -299,7 +300,7 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
                 ),
               ],
             ),
-          if (podeSolicitarAbono)
+          if (podeRegistrarAbono)
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
@@ -308,8 +309,8 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
                 icon: const Icon(Icons.description),
-                label: const Text('SOLICITAR ABONO'),
-                onPressed: () => _showSolicitarAbonoModal(context, ref),
+                label: const Text('REGISTRAR ABONO'),
+                onPressed: () => _showRegistrarAbonoModal(context, ref),
               ),
             ),
         ],
@@ -325,6 +326,9 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
   }
 
   String _getStatusBannerText(String status, String? userProfile) {
+    if (userProfile == 'aluno' && (status == 'ausente' || status == 'rejeitado')) {
+      return 'Para abonar esta falta, entregue o atestado ao professor do seu campo.';
+    }
     if (status == 'validado') return 'Presença Validada ✓';
     if (status == 'ratificado') return 'Abono Ratificado ✓';
     if (status == 'rejeitado') return 'Frequência Rejeitada';
@@ -488,7 +492,7 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
     );
   }
 
-  void _showSolicitarAbonoModal(BuildContext context, WidgetRef ref) {
+  void _showRegistrarAbonoModal(BuildContext context, WidgetRef ref) {
     final controller = TextEditingController();
     const maxBytes = 5 * 1024 * 1024;
     const extensoesPermitidas = {'pdf', 'jpg', 'jpeg', 'png'};
@@ -521,7 +525,7 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text(
-                    'Solicitar Abono de Ausência',
+                    'Registrar abono',
                     style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.blue),
                   ),
                   const SizedBox(height: 16),
@@ -654,11 +658,13 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
 
                                 if (erroEnvio != null) {
                                   if (context.mounted) {
+                                    final msg = erroEnvio
+                                        .toString()
+                                        .replaceFirst(RegExp(r'^Exception:\s*'), '')
+                                        .replaceFirst(RegExp(r'^SCI:\s*'), '');
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(
-                                        content: Text(
-                                          'Erro ao solicitar abono: ${erroEnvio.toString().replaceAll('Exception: ', '')}',
-                                        ),
+                                        content: Text('Erro ao registrar abono: $msg'),
                                         backgroundColor: Colors.red,
                                       ),
                                     );
@@ -671,7 +677,7 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
                                 if (context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(
-                                      content: Text('Solicitação de abono enviada com sucesso!'),
+                                      content: Text('Abono registrado com sucesso!'),
                                     ),
                                   );
                                 }

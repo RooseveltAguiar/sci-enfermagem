@@ -1,11 +1,7 @@
 // test/providers/abono_provider_test.dart
 //
 // Testa AbonoNotifier.solicitarAbono contra o contrato real de
-// fn_criar_abono, já homologada no banco com 4 cenários (aluno
-// bloqueado, supervisor com/sem escopo, professor irrestrito) — este
-// arquivo testa a camada Flutter que consome essa RPC, não repete a
-// validação de autorização (isso já é coberto pela função em si,
-// SECURITY DEFINER, e não pode ser reproduzido fielmente com mock).
+// fn_registrar_abono (apenas professor do campo registra abono).
 //
 // Usa arquivo temporário REAL (dart:io) em vez de mockar File — File
 // não é uma interface própria para Mocktail, e criar um arquivo
@@ -136,12 +132,12 @@ void main() {
 
   group('AbonoNotifier.solicitarAbono — caminho de sucesso', () {
     test(
-      'faz upload, chama fn_criar_abono com os 6 parâmetros corretos, '
+      'faz upload, chama fn_registrar_abono com os 6 parâmetros corretos, '
       'termina em AsyncData(null)',
       () async {
         when(() => mockFileApi.upload(any(), any()))
             .thenAnswer((_) async => 'supervisor-abc/123.pdf');
-        when(() => mockSupabase.rpc('fn_criar_abono',
+        when(() => mockSupabase.rpc('fn_registrar_abono',
                 params: any(named: 'params')))
             .thenAnswer((_) => mockRpcBuilder);
         _stubAwaitRpc(mockRpcBuilder, value: 'novo-abono-id');
@@ -161,7 +157,7 @@ void main() {
         expect(state.hasError, false);
         expect(state.isLoading, false);
 
-        final captured = verify(() => mockSupabase.rpc('fn_criar_abono',
+        final captured = verify(() => mockSupabase.rpc('fn_registrar_abono',
                 params: captureAny(named: 'params')))
             .captured
             .single as Map<String, dynamic>;
@@ -180,7 +176,7 @@ void main() {
     test('caminho no storage usa currentUser.id como prefixo', () async {
       when(() => mockFileApi.upload(any(), any()))
           .thenAnswer((_) async => 'ignored');
-      when(() => mockSupabase.rpc('fn_criar_abono',
+      when(() => mockSupabase.rpc('fn_registrar_abono',
               params: any(named: 'params')))
           .thenAnswer((_) => mockRpcBuilder);
       _stubAwaitRpc(mockRpcBuilder, value: 'abono-id');
@@ -204,22 +200,20 @@ void main() {
   });
 
   group(
-    'AbonoNotifier.solicitarAbono — os 2 códigos reais de erro da RPC '
-    '(já confirmados no banco: perfil_nao_autorizado, '
-    'fora_do_escopo_supervisor)',
+    'AbonoNotifier.solicitarAbono — erros da RPC fn_registrar_abono',
     () {
-      test('perfil_nao_autorizado → mensagem amigável específica + '
-          'arquivo removido do storage', () async {
+      test('erro SCI: do banco → remove prefixo SCI:, sobe erro e remove arquivo',
+          () async {
         when(() => mockFileApi.upload(any(), any()))
             .thenAnswer((_) async => 'path');
-        when(() => mockSupabase.rpc('fn_criar_abono',
+        when(() => mockSupabase.rpc('fn_registrar_abono',
                 params: any(named: 'params')))
             .thenAnswer((_) => mockRpcBuilder);
         _stubAwaitRpcError(
           mockRpcBuilder,
           const PostgrestException(
-              message: 'perfil_nao_autorizado',
-              code: 'perfil_nao_autorizado'),
+              message: 'SCI: apenas o professor do campo registra abono.',
+              code: '42501'),
         );
         when(() => mockFileApi.remove(any()))
             .thenAnswer((_) async => <FileObject>[]);
@@ -227,35 +221,45 @@ void main() {
         final container = buildContainer();
         final notifier = container.read(abonoProvider.notifier);
 
-        await notifier.solicitarAbono(
-          frequenciaId: 'freq-003',
-          justificativa:
-              'Justificativa com cinquenta caracteres no mínimo para '
-              'este teste de erro específico.',
-          documento: tempFile,
+        await expectLater(
+          () => notifier.solicitarAbono(
+            frequenciaId: 'freq-003',
+            justificativa:
+                'Justificativa com cinquenta caracteres no mínimo para '
+                'este teste de erro específico.',
+            documento: tempFile,
+          ),
+          throwsA(
+            predicate(
+              (e) =>
+                  e.toString().contains('apenas o professor do campo registra abono.') &&
+                  !e.toString().contains('SCI:'),
+            ),
+          ),
         );
 
         final state = container.read(abonoProvider);
         expect(state.hasError, true);
         expect(
           state.error.toString(),
-          contains('apenas supervisores e professores podem abonar'),
+          contains('apenas o professor do campo registra abono.'),
         );
+        expect(state.error.toString(), isNot(contains('SCI:')));
         verify(() => mockFileApi.remove(any())).called(1);
       });
 
-      test('fora_do_escopo_supervisor → mensagem amigável específica + '
-          'arquivo removido do storage', () async {
+      test('erro fora do campo → sobe erro sem SCI: e remove arquivo do storage',
+          () async {
         when(() => mockFileApi.upload(any(), any()))
             .thenAnswer((_) async => 'path');
-        when(() => mockSupabase.rpc('fn_criar_abono',
+        when(() => mockSupabase.rpc('fn_registrar_abono',
                 params: any(named: 'params')))
             .thenAnswer((_) => mockRpcBuilder);
         _stubAwaitRpcError(
           mockRpcBuilder,
           const PostgrestException(
-              message: 'fora_do_escopo_supervisor',
-              code: 'fora_do_escopo_supervisor'),
+              message: 'SCI: você não é professor do campo desta frequência.',
+              code: '42501'),
         );
         when(() => mockFileApi.remove(any()))
             .thenAnswer((_) async => <FileObject>[]);
@@ -263,19 +267,28 @@ void main() {
         final container = buildContainer();
         final notifier = container.read(abonoProvider.notifier);
 
-        await notifier.solicitarAbono(
-          frequenciaId: 'freq-004',
-          justificativa:
-              'Justificativa com cinquenta caracteres no mínimo para '
-              'este segundo teste de erro.',
-          documento: tempFile,
+        await expectLater(
+          () => notifier.solicitarAbono(
+            frequenciaId: 'freq-004',
+            justificativa:
+                'Justificativa com cinquenta caracteres no mínimo para '
+                'este segundo teste de erro.',
+            documento: tempFile,
+          ),
+          throwsA(
+            predicate(
+              (e) =>
+                  e.toString().contains('você não é professor do campo desta frequência.') &&
+                  !e.toString().contains('SCI:'),
+            ),
+          ),
         );
 
         final state = container.read(abonoProvider);
         expect(state.hasError, true);
         expect(
           state.error.toString(),
-          contains('não está alocado ao seu campo de estágio'),
+          contains('você não é professor do campo desta frequência.'),
         );
         verify(() => mockFileApi.remove(any())).called(1);
       });
@@ -284,7 +297,7 @@ void main() {
           'removido mesmo assim', () async {
         when(() => mockFileApi.upload(any(), any()))
             .thenAnswer((_) async => 'path');
-        when(() => mockSupabase.rpc('fn_criar_abono',
+        when(() => mockSupabase.rpc('fn_registrar_abono',
                 params: any(named: 'params')))
             .thenAnswer((_) => mockRpcBuilder);
         _stubAwaitRpcError(
@@ -298,12 +311,15 @@ void main() {
         final container = buildContainer();
         final notifier = container.read(abonoProvider.notifier);
 
-        await notifier.solicitarAbono(
-          frequenciaId: 'freq-005',
-          justificativa:
-              'Justificativa com cinquenta caracteres no mínimo para '
-              'este terceiro teste de erro.',
-          documento: tempFile,
+        await expectLater(
+          () => notifier.solicitarAbono(
+            frequenciaId: 'freq-005',
+            justificativa:
+                'Justificativa com cinquenta caracteres no mínimo para '
+                'este terceiro teste de erro.',
+            documento: tempFile,
+          ),
+          throwsA(isA<Exception>()),
         );
 
         final state = container.read(abonoProvider);
@@ -322,17 +338,20 @@ void main() {
       final container = buildContainer();
       final notifier = container.read(abonoProvider.notifier);
 
-      await notifier.solicitarAbono(
-        frequenciaId: 'freq-006',
-        justificativa:
-            'Justificativa com cinquenta caracteres no mínimo para '
-            'este teste de falha de upload.',
-        documento: tempFile,
+      await expectLater(
+        () => notifier.solicitarAbono(
+          frequenciaId: 'freq-006',
+          justificativa:
+              'Justificativa com cinquenta caracteres no mínimo para '
+              'este teste de falha de upload.',
+          documento: tempFile,
+        ),
+        throwsA(isA<Exception>()),
       );
 
       final state = container.read(abonoProvider);
       expect(state.hasError, true);
-      verifyNever(() => mockSupabase.rpc('fn_criar_abono',
+      verifyNever(() => mockSupabase.rpc('fn_registrar_abono',
           params: any(named: 'params')));
     });
   });
@@ -344,7 +363,7 @@ void main() {
 
       when(() => mockFileApi.upload(any(), any()))
           .thenAnswer((_) async => 'path');
-      when(() => mockSupabase.rpc('fn_criar_abono',
+      when(() => mockSupabase.rpc('fn_registrar_abono',
               params: any(named: 'params')))
           .thenAnswer((_) => mockRpcBuilder);
       _stubAwaitRpc(mockRpcBuilder, value: 'abono-id');
@@ -360,7 +379,7 @@ void main() {
         documento: pngFile,
       );
 
-      final captured = verify(() => mockSupabase.rpc('fn_criar_abono',
+      final captured = verify(() => mockSupabase.rpc('fn_registrar_abono',
               params: captureAny(named: 'params')))
           .captured
           .single as Map<String, dynamic>;
@@ -374,7 +393,7 @@ void main() {
 
       when(() => mockFileApi.upload(any(), any()))
           .thenAnswer((_) async => 'path');
-      when(() => mockSupabase.rpc('fn_criar_abono',
+      when(() => mockSupabase.rpc('fn_registrar_abono',
               params: any(named: 'params')))
           .thenAnswer((_) => mockRpcBuilder);
       _stubAwaitRpc(mockRpcBuilder, value: 'abono-id');
@@ -390,7 +409,7 @@ void main() {
         documento: unknownFile,
       );
 
-      final captured = verify(() => mockSupabase.rpc('fn_criar_abono',
+      final captured = verify(() => mockSupabase.rpc('fn_registrar_abono',
               params: captureAny(named: 'params')))
           .captured
           .single as Map<String, dynamic>;

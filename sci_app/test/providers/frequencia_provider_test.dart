@@ -1,7 +1,28 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:sci_app/providers/auth_provider.dart';
 import 'package:sci_app/providers/frequencia_provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+class MockSupabaseClient extends Mock implements SupabaseClient {}
+
+class MockPostgrestRpcBuilder extends Mock
+    implements PostgrestFilterBuilder<dynamic> {}
+
+void _stubAwaitRpc(MockPostgrestRpcBuilder builder, {dynamic value}) {
+  when(() => builder.then<dynamic>(any(), onError: any(named: 'onError')))
+      .thenAnswer((invocation) {
+    final onValue = invocation.positionalArguments[0] as Function;
+    return Future<dynamic>.value(onValue(value));
+  });
+}
 
 void main() {
+  setUpAll(() {
+    registerFallbackValue(<String, dynamic>{});
+  });
+
   group('Frequencia Model & Checkout (Sprint 10)', () {
     test('Frequencia.fromJson carrega corretamente os campos de checkout', () {
       final json = {
@@ -42,7 +63,8 @@ void main() {
     });
 
     test('EstadoJornadaHoje calcula horas decorridas corretamente', () {
-      final entrada = DateTime.now().subtract(const Duration(hours: 6, minutes: 30));
+      final entrada =
+          DateTime.now().subtract(const Duration(hours: 6, minutes: 30));
       final estado = EstadoJornadaHoje(
         status: StatusJornada.emCampo,
         horaEntrada: entrada,
@@ -53,4 +75,33 @@ void main() {
       expect(estado.horasEmCampo, equals(6.5));
     });
   });
+
+  group('FrequenciaNotifier.ratificarAbono', () {
+    test('chama rpc fn_ratificar_abono com p_decisao ratificado', () async {
+      final mockSupabase = MockSupabaseClient();
+      final mockRpcBuilder = MockPostgrestRpcBuilder();
+
+      when(() => mockSupabase.rpc('fn_ratificar_abono',
+              params: any(named: 'params')))
+          .thenAnswer((_) => mockRpcBuilder);
+      _stubAwaitRpc(mockRpcBuilder, value: 'rat-001');
+
+      final container = ProviderContainer(
+        overrides: [
+          supabaseClientProvider.overrideWithValue(mockSupabase),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = FrequenciaNotifier(container.read(providerRefHelper));
+      await notifier.ratificarAbono('freq-abc');
+
+      verify(() => mockSupabase.rpc('fn_ratificar_abono', params: {
+            'p_frequencia_id': 'freq-abc',
+            'p_decisao': 'ratificado',
+          })).called(1);
+    });
+  });
 }
+
+final providerRefHelper = Provider<Ref>((ref) => ref);
