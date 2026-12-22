@@ -35,10 +35,13 @@ serve(async (req: Request) => {
       global: { headers: { Authorization: authHeader } },
     });
 
+    // O token precisa ir explícito: no Edge Runtime o cliente não tem sessão
+    // guardada, e getUser() sem argumento sempre falha (401 no roteiro de 22/12).
+    const token = authHeader.replace(/^Bearer\s+/i, "").trim();
     const {
       data: { user: callingUser },
       error: authError,
-    } = await supabaseClient.auth.getUser();
+    } = await supabaseClient.auth.getUser(token);
 
     if (authError || !callingUser) {
       return new Response(
