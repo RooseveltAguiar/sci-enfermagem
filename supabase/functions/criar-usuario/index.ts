@@ -116,6 +116,8 @@ serve(async (req: Request) => {
         email: emailAuth,
         password: tempPassword,
         email_confirm: true,
+        // Senha temporária: o app obriga a troca no primeiro login (R2-10).
+        user_metadata: { trocar_senha: true },
       });
 
     if (createError || !createdUserData?.user) {
