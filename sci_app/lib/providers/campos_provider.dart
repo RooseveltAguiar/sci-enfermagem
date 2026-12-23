@@ -244,6 +244,7 @@ class ResponsaveisCampoService {
           ...map,
           campoId: novo,
         });
+    ref.invalidate(resumoCamposCoordProvider);
   }
 }
 

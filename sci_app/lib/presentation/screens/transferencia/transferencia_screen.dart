@@ -154,6 +154,7 @@ class _TransferenciaScreenState extends ConsumerState<TransferenciaScreen> {
               _turnoDestino = null;
             });
             ref.invalidate(alunosParaTransferenciaProvider);
+            ref.invalidate(resumoCamposCoordProvider);
           }
         } catch (e) {
           if (mounted) {

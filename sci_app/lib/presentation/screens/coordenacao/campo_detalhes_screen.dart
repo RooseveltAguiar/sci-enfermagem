@@ -225,6 +225,10 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
       'created_by': coordId,
     });
 
+    if (mounted) {
+      ref.invalidate(resumoCamposCoordProvider);
+    }
+
     await _carregarDadosCampo();
   }
 
@@ -275,6 +279,10 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
           .from('alocacoes_alunos')
           .update({'deleted_at': DateTime.now().toUtc().toIso8601String()})
           .eq('id', alocId);
+
+      if (mounted) {
+        ref.invalidate(resumoCamposCoordProvider);
+      }
 
       setState(() {
         _alunos.removeWhere((a) => a['aluno_id'] == alunoId);
