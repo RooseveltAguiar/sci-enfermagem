@@ -473,7 +473,7 @@ class NotificacoesNotifier extends StateNotifier<AsyncValue<List<Notificacao>>> 
       try {
         final ativResp = await supabase
             .from('atividades')
-            .select('id, aluno_id, tipo, descricao_outra, status, data_registro, validado_por, created_at, updated_at')
+            .select('id, aluno_id, tipo, descricao_outra, status, data_registro, validado_por, created_at, updated_at, lista_atividades_padrao(nome)')
             .isFilter('deleted_at', null)
             .order('updated_at', ascending: false)
             .limit(20)
@@ -485,7 +485,14 @@ class NotificacoesNotifier extends StateNotifier<AsyncValue<List<Notificacao>>> 
           final validadorId = (at['validado_por'] ?? '').toString();
           final tipoAt = (at['tipo'] ?? 'padrao').toString();
           final statusAt = (at['status'] ?? 'pendente_validacao').toString();
-          final desc = (at['descricao_outra'] ?? 'Atividade prática de estágio').toString();
+          final padrao = at['lista_atividades_padrao'];
+          final nomePadrao = padrao is Map ? padrao['nome']?.toString().trim() : null;
+          final descOutra = at['descricao_outra']?.toString().trim();
+          final desc = (descOutra != null && descOutra.isNotEmpty)
+              ? descOutra
+              : ((nomePadrao != null && nomePadrao.isNotEmpty)
+                  ? nomePadrao
+                  : 'Atividade prática de estágio');
           final dtStr = (at['updated_at'] ?? at['created_at'] ?? '').toString();
           final dt = DateTime.tryParse(dtStr)?.toLocal() ?? DateTime.now();
 
@@ -633,64 +640,6 @@ class NotificacoesNotifier extends StateNotifier<AsyncValue<List<Notificacao>>> 
     } catch (e) {
       state = AsyncValue.data(resultList);
     }
-  }
-
-  Future<void> registrarEventoSistema({
-    required String destinatarioId,
-    String? destinatarioNome,
-    required String titulo,
-    required String mensagem,
-    required String tipo,
-    String? referenciaTipo,
-    String? referenciaId,
-    String? frequenciaId,
-  }) async {
-    final supabase = ref.read(supabaseClientProvider);
-    final meId = ref.read(currentUserIdProvider);
-    final now = DateTime.now();
-
-    String remNome = 'Usuário';
-    String remPerfil = 'usuario';
-    try {
-      final meMap = await ref.read(usuarioAtualProvider.future);
-      remNome = meMap['nome'] ?? 'Usuário';
-      remPerfil = meMap['perfil'] ?? 'usuario';
-    } catch (_) {}
-
-    final localNotif = NotificacaoLocalItem(
-      id: 'notif-${now.millisecondsSinceEpoch}',
-      destinatarioId: destinatarioId,
-      destinatarioNome: destinatarioNome,
-      remetenteId: meId,
-      remetenteNome: remNome,
-      remetentePerfil: remPerfil,
-      titulo: titulo,
-      mensagem: mensagem,
-      tipo: tipo,
-      referenciaTipo: referenciaTipo,
-      referenciaId: referenciaId,
-      frequenciaId: frequenciaId,
-      dataCriacao: Notificacao.formatarDataHora(now),
-      createdAt: now,
-      lida: false,
-    );
-
-    ref.read(notificacoesLocaisProvider.notifier).update((list) => [localNotif, ...list]);
-
-    try {
-      await supabase.from('notificacoes').insert({
-        'destinatario_id': destinatarioId,
-        'tipo': tipo,
-        'titulo': titulo,
-        'corpo': mensagem,
-        'referencia_tipo': referenciaTipo,
-        'referencia_id': referenciaId ?? frequenciaId,
-        'lida': false,
-        if (meId.isNotEmpty) 'created_by': meId,
-      });
-    } catch (_) {}
-
-    await loadNotificacoes();
   }
 
   Future<void> marcarComoLida(String id) async {

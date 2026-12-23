@@ -32,12 +32,15 @@ class SugestoesController
       if (isCoordenacao) {
         final filtro = _ref.read(sugestoesFiltroPerfilProvider);
         final lista = await _repo.listarTodasSugestoes(perfil: filtro);
+        if (!mounted) return;
         state = AsyncValue.data(lista);
       } else {
         final lista = await _repo.listarMinhasSugestoes();
+        if (!mounted) return;
         state = AsyncValue.data(lista);
       }
     } catch (e, st) {
+      if (!mounted) return;
       state = AsyncValue.error(e, st);
     }
   }

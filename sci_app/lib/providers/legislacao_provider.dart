@@ -28,8 +28,10 @@ class LegislacoesController
     state = const AsyncValue.loading();
     try {
       final lista = await _repository.listarLegislacoesAtivas();
+      if (!mounted) return;
       state = AsyncValue.data(lista);
     } catch (e, st) {
+      if (!mounted) return;
       state = AsyncValue.error(e, st);
     }
   }

@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'auth_provider.dart';
 import 'conversas_provider.dart';
-import 'notificacoes_provider.dart';
 
 class MensagemChat {
   final String id;
@@ -199,46 +198,7 @@ class MensagensService {
     ref.invalidate(conversasProvider);
     ref.invalidate(conversasStreamProvider);
 
-    // 4. Gera notificação direcionada ao destinatário e ao remetente
-    try {
-      final meUsuarioMap = await ref.read(usuarioAtualProvider.future);
-      final remetenteNome = meUsuarioMap['nome'] ?? 'Usuário';
-      final remetentePerfil = meUsuarioMap['perfil'] ?? 'Usuário';
-      final previewText = texto.length > 60 ? '${texto.substring(0, 60)}...' : texto;
-      final notificacaoMsg = '$remetenteNome ($remetentePerfil) enviou: "$previewText"';
-
-      final novaNotif = NotificacaoLocalItem(
-        id: 'notif-msg-${DateTime.now().millisecondsSinceEpoch}',
-        destinatarioId: destinatarioId,
-        remetenteId: meId,
-        remetenteNome: remetenteNome,
-        remetentePerfil: remetentePerfil,
-        titulo: 'Mensagem enviada',
-        mensagem: notificacaoMsg,
-        tipo: 'nova_mensagem',
-        referenciaTipo: 'conversa',
-        referenciaId: conversaId,
-        dataCriacao: Notificacao.formatarDataHora(DateTime.now()),
-        createdAt: DateTime.now(),
-        lida: false,
-      );
-
-      ref.read(notificacoesLocaisProvider.notifier).update((list) => [novaNotif, ...list]);
-      ref.read(notificacoesProvider.notifier).loadNotificacoes();
-
-      await supabase.from('notificacoes').insert({
-        'destinatario_id': destinatarioId,
-        'tipo': 'nova_mensagem',
-        'titulo': 'Nova mensagem',
-        'corpo': notificacaoMsg,
-        'referencia_tipo': 'conversa',
-        'referencia_id': conversaId,
-        'lida': false,
-        if (meId.isNotEmpty) 'created_by': meId,
-      });
-    } catch (_) {}
-
-    // 5. Persiste a mensagem no Supabase DB se a conexão/sessão estiver disponível
+    // 4. Persiste a mensagem no Supabase DB (notificação ao destinatário é criada pelo trigger trg_notifica_nova_mensagem)
     try {
       await supabase.from('mensagens').insert({
         'conversa_id': conversaId,

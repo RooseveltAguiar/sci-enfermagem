@@ -21,6 +21,7 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
     final freqState = ref.watch(relatorioProvider('frequencia'));
     final pendentesRatificacaoAsync = ref.watch(pendentesRatificacaoProvider);
     final limiarAsync = ref.watch(limiarFrequenciaProvider);
+    final resumoCamposMap = ref.watch(resumoCamposCoordProvider).value ?? const {};
     final limiar = limiarAsync.value ?? 75.0;
     final limiarInt = limiar.round();
     final usandoLimiarPadrao = limiarAsync.hasError;
@@ -313,9 +314,7 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
                 }
                 return Column(
                   children: ativos.take(5).map((c) {
-                    final alunosNoCampo = agrupados
-                        .where((a) => (a['campo_nome'] ?? '').toString().toLowerCase().contains(c.nome.toLowerCase()))
-                        .length;
+                    final resumo = resumoCamposMap[c.id];
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 10),
                       child: _buildCampoTile(
@@ -323,9 +322,9 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
                         campoId: c.id,
                         nome: c.nome,
                         endereco: c.endereco,
-                        totalAlunos: alunosNoCampo,
-                        professor: 'Coordenação / Docente Vinculado',
-                        supervisor: 'Preceptoria Local',
+                        totalAlunos: resumo?.totalAlunos ?? 0,
+                        professor: resumo?.professor ?? 'Não atribuído',
+                        supervisor: resumo?.supervisor ?? 'Não atribuído',
                       ),
                     );
                   }).toList(),

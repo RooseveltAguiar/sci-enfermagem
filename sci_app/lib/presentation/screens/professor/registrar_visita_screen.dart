@@ -432,7 +432,9 @@ class _RegistrarVisitaScreenState extends ConsumerState<RegistrarVisitaScreen> {
         title: const Text('Registrar Visita Técnica'),
       ),
       body: camposAsync.when(
-        data: (campos) {
+        data: (result) {
+          final campos = result.disponiveis;
+          final semLocalizacao = result.semLocalizacao;
           if (_selectedCampo == null && campos.isNotEmpty) {
             if (visitaEmAndamento != null) {
               try {
@@ -484,10 +486,36 @@ class _RegistrarVisitaScreenState extends ConsumerState<RegistrarVisitaScreen> {
                         ),
                         const SizedBox(height: 12),
                         if (!emAndamento) ...[
+                          if (semLocalizacao.isNotEmpty) ...[
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 12),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: Colors.amber.shade50,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: Colors.amber.shade300),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(Icons.location_off_outlined, color: Colors.amber.shade900, size: 20),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Campo sem localização cadastrada: ${semLocalizacao.join(', ')}.',
+                                      style: TextStyle(fontSize: 13, color: Colors.amber.shade900),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                           if (campos.isEmpty)
-                            const Text(
-                              'Nenhum campo de estágio disponível no momento.',
-                              style: TextStyle(color: Colors.red),
+                            Text(
+                              semLocalizacao.isNotEmpty
+                                  ? 'Campo sem localização cadastrada.'
+                                  : 'Nenhum campo de estágio disponível no momento.',
+                              style: const TextStyle(color: Colors.red),
                             )
                           else ...[
                             DropdownButtonFormField<CampoProfessor>(
@@ -911,7 +939,29 @@ class _RegistrarVisitaScreenState extends ConsumerState<RegistrarVisitaScreen> {
           );
         },
         loading: () => const Center(child: CircularProgressIndicator(semanticsLabel: 'Carregando campos do professor...')),
-        error: (err, _) => Center(child: Text('Erro ao carregar campos: $err')),
+        error: (err, _) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline, color: Colors.red, size: 48),
+                const SizedBox(height: 12),
+                Text(
+                  'Erro ao carregar campos: $err',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.red),
+                ),
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: () => ref.invalidate(camposDoProfessorProvider),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Tentar novamente'),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

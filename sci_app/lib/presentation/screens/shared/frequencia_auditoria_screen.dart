@@ -21,9 +21,10 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
     final userProfile = ref.watch(userProfileProvider).value;
 
     final freq = frequenciaAsync.value;
-    final double? lat = freq?.lat;
-    final double? lng = freq?.lng;
-    final bool temGpsValido = lat != null && lng != null && lat != 0 && lng != 0;
+    final double? latEntrada = freq?.lat;
+    final double? lngEntrada = freq?.lng;
+    final bool temGpsValido =
+        latEntrada != null && lngEntrada != null && latEntrada != 0 && lngEntrada != 0;
 
     return Scaffold(
       appBar: AppBar(
@@ -35,7 +36,7 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
           if (temGpsValido)
             FlutterMap(
               options: MapOptions(
-                initialCenter: LatLng(lat, lng),
+                initialCenter: LatLng(latEntrada, lngEntrada),
                 initialZoom: 16.0,
                 interactionOptions: const InteractionOptions(flags: InteractiveFlag.all),
               ),
@@ -47,7 +48,7 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
                 MarkerLayer(
                   markers: [
                     Marker(
-                      point: LatLng(lat, lng),
+                      point: LatLng(latEntrada, lngEntrada),
                       width: 50,
                       height: 50,
                       child: const Icon(
@@ -128,7 +129,7 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  'Lat: ${lat.toStringAsFixed(6)} | Lng: ${lng.toStringAsFixed(6)}',
+                                  'Lat: ${latEntrada.toStringAsFixed(6)} | Lng: ${lngEntrada.toStringAsFixed(6)}',
                                   style: TextStyle(color: Colors.grey.shade800, fontSize: 12),
                                 ),
                                 if (freq?.distanciaMetros != null) ...[

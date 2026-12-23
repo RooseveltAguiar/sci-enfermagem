@@ -123,61 +123,85 @@ class VisitaEmAndamento {
   });
 }
 
+class CamposVisitaResult {
+  final List<CampoProfessor> disponiveis;
+  final List<String> semLocalizacao;
+
+  const CamposVisitaResult({
+    required this.disponiveis,
+    this.semLocalizacao = const [],
+  });
+}
+
 final visitaEmAndamentoProvider = StateProvider<VisitaEmAndamento?>((ref) => null);
 
-final camposDoProfessorProvider = FutureProvider.autoDispose<List<CampoProfessor>>((ref) async {
+final camposDoProfessorProvider = FutureProvider.autoDispose<CamposVisitaResult>((ref) async {
   final supabase = ref.read(supabaseClientProvider);
   final meId = supabase.auth.currentUser?.id;
-  if (meId == null || meId.isEmpty) return [];
+  if (meId == null || meId.isEmpty) {
+    return const CamposVisitaResult(disponiveis: []);
+  }
 
-  final result = <CampoProfessor>[];
+  final disponiveis = <CampoProfessor>[];
+  final semLocalizacao = <String>[];
   final vistos = <String>{};
 
-  try {
-    final response = await supabase
-        .from('professor_turmas')
-        .select('campo_id, campos_estagio(id, nome, lat, lng, raio_metros, deleted_at)')
-        .eq('professor_id', meId);
-
-    for (final row in response as List) {
-      final campo = row['campos_estagio'] as Map<String, dynamic>?;
-      if (campo != null && campo['deleted_at'] == null) {
-        final id = campo['id']?.toString();
-        final nome = campo['nome']?.toString();
-        final lat = campo['lat'] != null ? (campo['lat'] as num).toDouble() : -3.7319;
-        final lng = campo['lng'] != null ? (campo['lng'] as num).toDouble() : -38.5267;
-        final raio = campo['raio_metros'] != null ? (campo['raio_metros'] as num).toDouble() : 300.0;
-        if (id != null && nome != null && vistos.add(id)) {
-          result.add(CampoProfessor(id: id, nome: nome, lat: lat, lng: lng, raioMetros: raio));
-        }
-      }
+  void processarCampo(Map<String, dynamic> campo) {
+    final id = campo['id']?.toString();
+    final nome = campo['nome']?.toString();
+    if (id == null || id.isEmpty || nome == null || nome.isEmpty || !vistos.add(id)) {
+      return;
     }
-  } catch (_) {}
 
-  if (result.isNotEmpty) return result;
+    final rawLat = campo['latitude'];
+    final rawLng = campo['longitude'];
+    final latitude = rawLat is num ? rawLat.toDouble() : double.tryParse(rawLat?.toString() ?? '');
+    final longitude = rawLng is num ? rawLng.toDouble() : double.tryParse(rawLng?.toString() ?? '');
 
-  // Fallback: busca todos os campos de estágio ativos para que o professor sempre tenha campos disponíveis
-  try {
-    final allCampos = await supabase
-        .from('campos_estagio')
-        .select('id, nome, lat, lng, raio_metros')
-        .isFilter('deleted_at', null)
-        .order('nome');
-
-    for (final row in allCampos as List) {
-      final m = Map<String, dynamic>.from(row as Map);
-      final id = m['id']?.toString();
-      final nome = m['nome']?.toString();
-      final lat = m['lat'] != null ? (m['lat'] as num).toDouble() : -3.7319;
-      final lng = m['lng'] != null ? (m['lng'] as num).toDouble() : -38.5267;
-      final raio = m['raio_metros'] != null ? (m['raio_metros'] as num).toDouble() : 300.0;
-      if (id != null && nome != null && vistos.add(id)) {
-        result.add(CampoProfessor(id: id, nome: nome, lat: lat, lng: lng, raioMetros: raio));
-      }
+    if (latitude == null || longitude == null || (latitude == 0 && longitude == 0)) {
+      semLocalizacao.add(nome);
+      return;
     }
-  } catch (_) {}
 
-  return result;
+    final raio = campo['raio_metros'] != null ? (campo['raio_metros'] as num).toDouble() : 300.0;
+    disponiveis.add(CampoProfessor(
+      id: id,
+      nome: nome,
+      lat: latitude,
+      lng: longitude,
+      raioMetros: raio,
+    ));
+  }
+
+  final response = await supabase
+      .from('professor_turmas')
+      .select('campo_id, campos_estagio(id, nome, latitude, longitude, raio_metros, deleted_at)')
+      .eq('professor_id', meId)
+      .isFilter('deleted_at', null);
+
+  for (final row in response as List) {
+    final campo = row['campos_estagio'];
+    if (campo is Map && campo['deleted_at'] == null) {
+      processarCampo(Map<String, dynamic>.from(campo));
+    }
+  }
+
+  if (disponiveis.isNotEmpty || semLocalizacao.isNotEmpty) {
+    return CamposVisitaResult(disponiveis: disponiveis, semLocalizacao: semLocalizacao);
+  }
+
+  // Fallback: busca todos os campos de estágio ativos se o professor não tiver vínculo explícito
+  final allCampos = await supabase
+      .from('campos_estagio')
+      .select('id, nome, latitude, longitude, raio_metros')
+      .isFilter('deleted_at', null)
+      .order('nome');
+
+  for (final row in allCampos as List) {
+    processarCampo(Map<String, dynamic>.from(row as Map));
+  }
+
+  return CamposVisitaResult(disponiveis: disponiveis, semLocalizacao: semLocalizacao);
 });
 
 final minhasVisitasProvider = FutureProvider.autoDispose<List<VisitaTecnica>>((ref) async {

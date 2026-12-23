@@ -30,7 +30,7 @@ void main() {
       final json = {
         'id': 'lanc-01',
         'aluno_id': 'aluno-1',
-        'data_lancamento': '2026-08-21',
+        'data_referencia': '2026-08-21',
         'tipo': 'credito',
         'minutos': 120,
         'motivo': 'Reposição de turno em 21/08',
@@ -40,6 +40,7 @@ void main() {
       final item = BancoHorasLancamento.fromJson(json);
 
       expect(item.id, equals('lanc-01'));
+      expect(item.dataLancamento, equals('2026-08-21'));
       expect(item.tipo, equals('credito'));
       expect(item.horas, equals(2.0));
       expect(item.motivo, equals('Reposição de turno em 21/08'));

@@ -39,8 +39,10 @@ class ConflitosController
         dataInicio: dataInicio,
         dataFim: dataFim,
       );
+      if (!mounted) return;
       state = AsyncValue.data(lista);
     } catch (e, st) {
+      if (!mounted) return;
       state = AsyncValue.error(e, st);
     }
   }

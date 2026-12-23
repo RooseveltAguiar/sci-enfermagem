@@ -209,7 +209,7 @@ class _LegislacaoFormScreenState extends ConsumerState<LegislacaoFormScreen> {
           fileOptions: FileOptions(
             contentType: LegislacaoFileHelper.getMimeType(
                 _extensaoArquivo, _nomeArquivo),
-            upsert: true,
+            upsert: false,
           ),
         );
         finalArquivoUrl = supabase.storage

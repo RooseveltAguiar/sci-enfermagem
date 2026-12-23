@@ -15,6 +15,16 @@ class _AtividadesListaScreenState extends ConsumerState<AtividadesListaScreen> {
   String _filtroStatus = 'Todos';
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(atividadesAlunoProvider.notifier).refresh();
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final atividadesAsync = ref.watch(atividadesAlunoProvider);
 

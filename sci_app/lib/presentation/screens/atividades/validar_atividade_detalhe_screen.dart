@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../providers/auth_provider.dart';
 import '../../widgets/confirmation_bottom_sheet.dart';
 
@@ -145,8 +146,17 @@ class ValidarAtividadeDetalheScreen extends ConsumerWidget {
             backgroundColor: Color(0xFF1B6B45),
           ),
         );
-        if (Navigator.of(context).canPop()) {
-          Navigator.of(context).pop();
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          final perfil = ref.read(userProfileProvider).value;
+          if (perfil == 'professor') {
+            context.go('/professor/home');
+          } else if (perfil == 'coordenacao') {
+            context.go('/coordenacao/home');
+          } else {
+            context.go('/supervisor/home');
+          }
         }
       }
     } catch (e) {
@@ -215,8 +225,17 @@ class ValidarAtividadeDetalheScreen extends ConsumerWidget {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Atividades rejeitadas.')),
         );
-        if (Navigator.of(context).canPop()) {
-          Navigator.of(context).pop();
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          final perfil = ref.read(userProfileProvider).value;
+          if (perfil == 'professor') {
+            context.go('/professor/home');
+          } else if (perfil == 'coordenacao') {
+            context.go('/coordenacao/home');
+          } else {
+            context.go('/supervisor/home');
+          }
         }
       }
     } catch (e) {

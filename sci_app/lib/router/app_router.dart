@@ -6,6 +6,7 @@ import '../providers/auth_provider.dart';
 // -- Auth
 import '../presentation/screens/auth/splash_screen.dart';
 import '../presentation/screens/auth/login_screen.dart';
+import '../presentation/screens/auth/trocar_senha_screen.dart';
 
 // -- Aluno
 import '../presentation/screens/aluno/aluno_home_screen.dart';
@@ -159,6 +160,63 @@ class ScaffoldWithNavBar extends ConsumerWidget {
   }
 }
 
+String? resolveAppRedirect({
+  required bool isAuth,
+  required bool isAuthLoading,
+  required bool precisaTrocarSenha,
+  required String matchedLocation,
+  required bool isProfileLoading,
+  required String? perfil,
+  required bool termoPendente,
+}) {
+  final isSplash = matchedLocation == '/splash';
+  final isLogin = matchedLocation == '/login';
+  final isTrocarSenha = matchedLocation == '/trocar-senha';
+
+  if (isAuthLoading) return null;
+
+  if (!isAuth && !isLogin) {
+    return '/login';
+  }
+
+  if (isAuth && precisaTrocarSenha) {
+    return isTrocarSenha ? null : '/trocar-senha';
+  }
+
+  if (isAuth && !precisaTrocarSenha && isTrocarSenha) {
+    if (isProfileLoading || perfil == null) return null;
+    if (perfil == 'aluno') return '/aluno/home';
+    if (perfil == 'supervisor') return '/supervisor/home';
+    if (perfil == 'professor') return '/professor/home';
+    if (perfil == 'coordenacao') return '/coordenacao/home';
+    return '/login';
+  }
+
+  if (isAuth && perfil == 'aluno' && matchedLocation != '/termos/aceitar') {
+    if (termoPendente) {
+      return '/termos/aceitar';
+    }
+  }
+
+  if (matchedLocation.startsWith('/professor/ratificar')) {
+    return '/professor/home';
+  }
+
+  if (isAuth && (isLogin || isSplash)) {
+    if (isProfileLoading) return null;
+
+    if (perfil == 'aluno') return '/aluno/home';
+    if (perfil == 'supervisor') return '/supervisor/home';
+    if (perfil == 'professor') return '/professor/home';
+    if (perfil == 'coordenacao') return '/coordenacao/home';
+
+    if (perfil == null) return null;
+    return '/login';
+  }
+
+  return null;
+}
+
 final goRouterProvider = Provider<GoRouter>((ref) {
   final authState = ref.watch(authStateProvider);
   final userProfile = ref.watch(userProfileProvider);
@@ -166,41 +224,24 @@ final goRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: '/login',
     redirect: (context, state) {
+      final sessionUser =
+          authState.value?.session?.user ?? ref.read(supabaseClientProvider).auth.currentUser;
       final isAuth = authState.value?.session != null;
-      final isSplash = state.matchedLocation == '/splash';
-      final isLogin = state.matchedLocation == '/login';
+      final precisaTrocarSenha = sessionUser?.userMetadata?['trocar_senha'] == true;
+      final termoPendente =
+          (isAuth && userProfile.value == 'aluno' && state.matchedLocation != '/termos/aceitar')
+              ? (ref.read(termoPendenteProvider).value ?? false)
+              : false;
 
-      if (authState.isLoading) return null; // Espera resolver
-
-      if (!isAuth && !isLogin) {
-        return '/login';
-      }
-
-      if (isAuth && userProfile.value == 'aluno' && state.matchedLocation != '/termos/aceitar') {
-        final termoPendente = ref.read(termoPendenteProvider).value ?? false;
-        if (termoPendente) {
-          return '/termos/aceitar';
-        }
-      }
-
-      if (state.matchedLocation.startsWith('/professor/ratificar')) {
-        return '/professor/home';
-      }
-
-      if (isAuth && (isLogin || isSplash)) {
-        if (userProfile.isLoading) return null;
-        
-        final perfil = userProfile.value;
-        if (perfil == 'aluno') return '/aluno/home';
-        if (perfil == 'supervisor') return '/supervisor/home';
-        if (perfil == 'professor') return '/professor/home';
-        if (perfil == 'coordenacao') return '/coordenacao/home';
-        
-        if (perfil == null) return null;
-        return '/login';
-      }
-
-      return null;
+      return resolveAppRedirect(
+        isAuth: isAuth,
+        isAuthLoading: authState.isLoading,
+        precisaTrocarSenha: precisaTrocarSenha,
+        matchedLocation: state.matchedLocation,
+        isProfileLoading: userProfile.isLoading,
+        perfil: userProfile.value,
+        termoPendente: termoPendente,
+      );
     },
     routes: [
       GoRoute(
@@ -210,6 +251,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/login',
         builder: (context, state) => const LoginScreen(),
+      ),
+      GoRoute(
+        path: '/trocar-senha',
+        builder: (context, state) => const TrocarSenhaScreen(),
       ),
       GoRoute(
         path: '/banco-horas',

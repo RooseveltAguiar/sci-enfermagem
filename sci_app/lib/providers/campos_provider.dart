@@ -384,3 +384,90 @@ final camposAlunoProvider = StateNotifierProvider<CamposNotifier, AsyncValue<Lis
   notifier.loadCamposDoAluno();
   return notifier;
 });
+
+class ResumoCampoCoord {
+  final String professor;
+  final String supervisor;
+  final int totalAlunos;
+
+  const ResumoCampoCoord({
+    this.professor = 'Não atribuído',
+    this.supervisor = 'Não atribuído',
+    this.totalAlunos = 0,
+  });
+}
+
+final resumoCamposCoordProvider =
+    FutureProvider.autoDispose<Map<String, ResumoCampoCoord>>((ref) async {
+  final supabase = ref.read(supabaseClientProvider);
+  if (supabase.auth.currentUser == null) return const {};
+
+  final hoje = DateTime.now().toIso8601String().split('T').first;
+  final profPorCampo = <String, String>{};
+  final supPorCampo = <String, String>{};
+  final alunosPorCampo = <String, int>{};
+
+  final profRows = await supabase
+      .from('professor_turmas')
+      .select('campo_id, usuarios:professor_id(nome)')
+      .isFilter('deleted_at', null)
+      .lte('data_inicio', hoje)
+      .or('data_fim.is.null,data_fim.gte.$hoje');
+
+  for (final raw in profRows as List) {
+    final row = Map<String, dynamic>.from(raw as Map);
+    final cid = row['campo_id']?.toString();
+    final usr = row['usuarios'];
+    final nome = usr is Map ? usr['nome']?.toString().trim() : null;
+    if (cid != null && cid.isNotEmpty && nome != null && nome.isNotEmpty) {
+      profPorCampo.putIfAbsent(cid, () => nome);
+    }
+  }
+
+  final supRows = await supabase
+      .from('supervisor_campos')
+      .select('campo_id, usuarios:supervisor_id(nome)')
+      .isFilter('deleted_at', null)
+      .lte('data_inicio', hoje)
+      .or('data_fim.is.null,data_fim.gte.$hoje');
+
+  for (final raw in supRows as List) {
+    final row = Map<String, dynamic>.from(raw as Map);
+    final cid = row['campo_id']?.toString();
+    final usr = row['usuarios'];
+    final nome = usr is Map ? usr['nome']?.toString().trim() : null;
+    if (cid != null && cid.isNotEmpty && nome != null && nome.isNotEmpty) {
+      supPorCampo.putIfAbsent(cid, () => nome);
+    }
+  }
+
+  final alocRows = await supabase
+      .from('alocacoes_alunos')
+      .select('campo_id')
+      .isFilter('deleted_at', null)
+      .lte('data_inicio', hoje)
+      .or('data_fim.is.null,data_fim.gte.$hoje');
+
+  for (final raw in alocRows as List) {
+    final row = Map<String, dynamic>.from(raw as Map);
+    final cid = row['campo_id']?.toString();
+    if (cid != null && cid.isNotEmpty) {
+      alunosPorCampo[cid] = (alunosPorCampo[cid] ?? 0) + 1;
+    }
+  }
+
+  final todosIds = <String>{
+    ...profPorCampo.keys,
+    ...supPorCampo.keys,
+    ...alunosPorCampo.keys,
+  };
+
+  return {
+    for (final id in todosIds)
+      id: ResumoCampoCoord(
+        professor: profPorCampo[id] ?? 'Não atribuído',
+        supervisor: supPorCampo[id] ?? 'Não atribuído',
+        totalAlunos: alunosPorCampo[id] ?? 0,
+      ),
+  };
+});

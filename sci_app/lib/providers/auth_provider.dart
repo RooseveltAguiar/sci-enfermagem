@@ -1,12 +1,24 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/utils/cpf_formatter.dart';
+import 'abono_provider.dart';
+import 'atividades_provider.dart';
 import 'avaliacoes_provider.dart' hide pendentesValidacaoProvider;
+import 'banco_horas_provider.dart';
 import 'campos_provider.dart';
 import 'configuracoes_provider.dart';
+import 'conflitos_provider.dart';
+import 'conversas_provider.dart';
 import 'frequencia_provider.dart';
+import 'legislacao_provider.dart';
+import 'mensagens_provider.dart';
 import 'notificacoes_provider.dart';
 import 'professor_turmas_provider.dart';
+import 'relatorios_provider.dart';
+import 'sugestoes_provider.dart';
+import 'termos_provider.dart';
+import 'usuarios_provider.dart';
+import 'visitas_provider.dart';
 
 final supabaseClientProvider = Provider<SupabaseClient>((ref) {
   return Supabase.instance.client;
@@ -74,14 +86,42 @@ class AuthNotifier extends StateNotifier<AsyncValue<void>> {
     } catch (_) {}
     _ref.invalidate(userProfileProvider);
     _ref.invalidate(usuarioAtualProvider);
-    _ref.invalidate(notificacoesProvider);
-    _ref.invalidate(avaliacoesProvider);
-    _ref.invalidate(camposProvider);
+    _ref.invalidate(atividadesAlunoProvider);
+    _ref.invalidate(atividadesPadraoProvider);
     _ref.invalidate(pendentesValidacaoProvider);
     _ref.invalidate(pendentesRatificacaoProvider);
     _ref.invalidate(historicoAlunoProvider);
+    _ref.invalidate(frequenciaHojeProvider);
+    _ref.invalidate(saldoBancoHorasProvider);
+    _ref.invalidate(lancamentosBancoHorasProvider);
+    _ref.invalidate(configuracoesJornadaProvider);
+    _ref.invalidate(abonoProvider);
+    _ref.invalidate(anexoAbonoProvider);
+    _ref.invalidate(notificacoesProvider);
+    _ref.invalidate(notificacoesLocaisProvider);
+    _ref.invalidate(notificacoesLidasIdsProvider);
+    _ref.invalidate(conversasProvider);
+    _ref.invalidate(conversasLocaisProvider);
+    _ref.invalidate(mensagensLocaisProvider);
+    _ref.invalidate(camposProvider);
+    _ref.invalidate(camposAlunoProvider);
+    _ref.invalidate(responsaveisCampoLocalProvider);
+    _ref.invalidate(resumoCamposCoordProvider);
     _ref.invalidate(alunosDoProfessorProvider);
+    _ref.invalidate(avaliacoesProvider);
+    _ref.invalidate(relatorioProvider);
     _ref.invalidate(limiarFrequenciaProvider);
+    _ref.invalidate(visitasPendentesProvider);
+    _ref.invalidate(minhasVisitasProvider);
+    _ref.invalidate(camposDoProfessorProvider);
+    _ref.invalidate(visitaEmAndamentoProvider);
+    _ref.invalidate(legislacoesProvider);
+    _ref.invalidate(conflitosControllerProvider);
+    _ref.invalidate(sugestoesControllerProvider);
+    _ref.invalidate(termoAtivoProvider);
+    _ref.invalidate(termoPendenteProvider);
+    _ref.invalidate(termosListaProvider);
+    _ref.invalidate(usuariosPorPerfilProvider);
   }
 }
 

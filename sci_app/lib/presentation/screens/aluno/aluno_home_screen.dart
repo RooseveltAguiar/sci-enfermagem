@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../providers/auth_provider.dart';
+import '../../../providers/configuracoes_provider.dart';
 import '../../../providers/frequencia_provider.dart';
 import '../../../providers/banco_horas_provider.dart';
 import '../../widgets/status_chip.dart';
@@ -163,8 +164,10 @@ class _AlunoHomeScreenState extends ConsumerState<AlunoHomeScreen> {
 
           final totalAvaliadas = frequencias.where((f) => f.status == 'ratificado' || f.status == 'ausente' || f.status == 'validado').length;
           final presentes = frequencias.where((f) => f.status == 'ratificado' || f.status == 'validado').length;
-          final percentual = totalAvaliadas == 0 ? 100.0 : (presentes / totalAvaliadas) * 100;
-          final emRisco = percentual < 75.0;
+          final limiar = ref.watch(limiarFrequenciaProvider).value ?? 75.0;
+          final limiarInt = limiar.round();
+          final double? percentual = totalAvaliadas == 0 ? null : (presentes / totalAvaliadas) * 100;
+          final emRisco = percentual != null && percentual < limiar;
 
           // Filtragem interativa estilo Power BI Slicer
           final frequenciasFiltradas = frequencias.where((f) {
@@ -243,14 +246,14 @@ class _AlunoHomeScreenState extends ConsumerState<AlunoHomeScreen> {
                                             width: 54,
                                             height: 54,
                                             child: CircularProgressIndicator(
-                                              value: percentual / 100,
+                                              value: percentual != null ? percentual / 100 : 0.0,
                                               color: emRisco ? Colors.red.shade700 : const Color(0xFF1B6B45),
                                               backgroundColor: Colors.grey.shade300,
                                               strokeWidth: 6,
                                             ),
                                           ),
                                           Text(
-                                            '${percentual.toStringAsFixed(0)}%',
+                                            percentual != null ? '${percentual.toStringAsFixed(0)}%' : '—',
                                             style: TextStyle(
                                               fontWeight: FontWeight.w800,
                                               fontSize: 13,
@@ -284,7 +287,9 @@ class _AlunoHomeScreenState extends ConsumerState<AlunoHomeScreen> {
                                             ),
                                             const SizedBox(height: 2),
                                             Text(
-                                              emRisco ? 'Atenção < 75%' : 'Frequência Regular',
+                                              percentual == null
+                                                  ? 'Sem registros validados'
+                                                  : (emRisco ? 'Atenção < $limiarInt%' : 'Frequência Regular'),
                                               style: TextStyle(
                                                 fontSize: 11,
                                                 fontWeight: FontWeight.w600,
@@ -293,7 +298,9 @@ class _AlunoHomeScreenState extends ConsumerState<AlunoHomeScreen> {
                                             ),
                                             const SizedBox(height: 4),
                                             Text(
-                                              '$presentes de $totalAvaliadas validados',
+                                              totalAvaliadas == 0
+                                                  ? 'Nenhum registro avaliado'
+                                                  : '$presentes de $totalAvaliadas validados',
                                               style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
                                             ),
                                           ],

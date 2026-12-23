@@ -57,18 +57,23 @@ class BancoHorasLancamento {
   });
 
   factory BancoHorasLancamento.fromJson(Map<String, dynamic> json) {
-    final m = json['minutos'] != null ? (json['minutos'] as num).toInt() : 0;
+    final int m = json['minutos'] != null
+        ? (json['minutos'] as num).toInt()
+        : (json['horas'] != null ? ((json['horas'] as num) * 60).round() : 0);
+    final int saldoRes = json['saldo_resultante_minutos'] != null
+        ? (json['saldo_resultante_minutos'] as num).toInt()
+        : (json['saldo_resultante'] != null
+            ? ((json['saldo_resultante'] as num) * 60).round()
+            : 0);
     return BancoHorasLancamento(
       id: (json['id'] ?? '').toString(),
       alunoId: (json['aluno_id'] ?? '').toString(),
-      dataLancamento: (json['data_lancamento'] ?? json['created_at'] ?? '').toString(),
+      dataLancamento: (json['data_referencia'] ?? json['created_at'] ?? '').toString(),
       tipo: (json['tipo'] ?? 'credito').toString(),
       minutos: m,
       horas: m / 60.0,
       motivo: (json['motivo'] ?? json['descricao'] ?? 'Lançamento de horas').toString(),
-      saldoResultanteMinutos: json['saldo_resultante_minutos'] != null
-          ? (json['saldo_resultante_minutos'] as num).toInt()
-          : 0,
+      saldoResultanteMinutos: saldoRes,
     );
   }
 }
@@ -117,18 +122,14 @@ final lancamentosBancoHorasProvider = FutureProvider.family.autoDispose<List<Ban
     return [];
   }
 
-  try {
-    final response = await supabase
-        .from('banco_horas_lancamentos')
-        .select('*')
-        .eq('aluno_id', userId)
-        .order('data_lancamento', ascending: false);
+  final response = await supabase
+      .from('banco_horas_lancamentos')
+      .select('*')
+      .eq('aluno_id', userId)
+      .order('data_referencia', ascending: false);
 
-    final list = response as List;
-    return list.map((json) => BancoHorasLancamento.fromJson(json)).toList();
-  } catch (_) {
-    return [];
-  }
+  final list = response as List;
+  return list.map((json) => BancoHorasLancamento.fromJson(json)).toList();
 });
 
 class ConfiguracaoJornada {
