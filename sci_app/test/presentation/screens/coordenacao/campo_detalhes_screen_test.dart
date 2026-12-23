@@ -82,6 +82,7 @@ class FakeMaybeSingleTransformBuilder extends Fake
 
 MockSupabaseClient _buildMockSupabase({
   List<Map<String, dynamic>> alunosCadastrados = const [],
+  List<Map<String, dynamic>> alocacoes = const [],
 }) {
   final mockSupabase = MockSupabaseClient();
   final camposBuilder = MockSupabaseQueryBuilder();
@@ -112,7 +113,8 @@ MockSupabaseClient _buildMockSupabase({
   when(() => freqBuilder.select(any())).thenAnswer((_) => FakeFilterBuilder());
 
   when(() => mockSupabase.from('alocacoes_alunos')).thenAnswer((_) => alocBuilder);
-  when(() => alocBuilder.select(any())).thenAnswer((_) => FakeFilterBuilder());
+  when(() => alocBuilder.select(any()))
+      .thenAnswer((_) => FakeFilterBuilder(listValue: alocacoes));
 
   when(() => mockSupabase.from('usuarios')).thenAnswer((_) => usuariosBuilder);
   when(() => usuariosBuilder.select()).thenAnswer(
@@ -200,5 +202,62 @@ void main() {
     expect(find.text('Turno de Estágio *'), findsOneWidget);
     expect(find.text('Data de Início do Estágio *'), findsOneWidget);
     expect(find.text('Confirmar Alocação'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Aluno com 2 alocações em turnos diferentes aparece em 2 linhas e exibe contagem de alunos e alocações',
+      (WidgetTester tester) async {
+    final mockSupabase = _buildMockSupabase(
+      alocacoes: [
+        {
+          'id': 'aloc-1',
+          'aluno_id': 'aluno-1',
+          'data_inicio': '2026-12-22',
+          'data_fim': null,
+          'usuarios': {
+            'id': 'aluno-1',
+            'nome': 'Maria Souza',
+            'cpf': '12345678901',
+            'email': 'maria@sci.uece.br',
+          },
+          'turnos': {'tipo': 'manha'},
+        },
+        {
+          'id': 'aloc-2',
+          'aluno_id': 'aluno-1',
+          'data_inicio': '2026-12-22',
+          'data_fim': null,
+          'usuarios': {
+            'id': 'aluno-1',
+            'nome': 'Maria Souza',
+            'cpf': '12345678901',
+            'email': 'maria@sci.uece.br',
+          },
+          'turnos': {'tipo': 'noite'},
+        },
+      ],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          supabaseClientProvider.overrideWithValue(mockSupabase),
+        ],
+        child: const MaterialApp(
+          home: CampoDetalhesScreen(
+            campoId: 'campo-123',
+            campoNome: 'Hospital Geral de Teste',
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('Maria Souza'), findsNWidgets(2));
+    expect(find.textContaining('Manhã'), findsOneWidget);
+    expect(find.textContaining('Noite'), findsOneWidget);
+    expect(find.text('Alunos Alocados (1)'), findsOneWidget);
+    expect(find.text('1 alunos, 2 alocações'), findsOneWidget);
   });
 }

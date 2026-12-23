@@ -127,4 +127,34 @@ void main() {
     expect(find.text('RATIFICAR ABONO'), findsNothing);
     expect(find.text('RECUSAR ABONO...'), findsNothing);
   });
+
+  testWidgets('Supervisor vê VALIDAR PRESENÇA e REJEITAR... em pendente_validacao',
+      (tester) async {
+    await tester.pumpWidget(
+      buildScreen(perfil: 'supervisor', status: 'pendente_validacao'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('VALIDAR PRESENÇA'), findsOneWidget);
+    expect(find.text('REJEITAR...'), findsOneWidget);
+  });
+
+  testWidgets('Professor e Coordenação não veem REJEITAR... em pendente_validacao',
+      (tester) async {
+    await tester.pumpWidget(
+      buildScreen(perfil: 'professor', status: 'pendente_validacao'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('VALIDAR PRESENÇA'), findsOneWidget);
+    expect(find.text('REJEITAR...'), findsNothing);
+
+    await tester.pumpWidget(
+      buildScreen(perfil: 'coordenacao', status: 'pendente_validacao'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('VALIDAR PRESENÇA'), findsOneWidget);
+    expect(find.text('REJEITAR...'), findsNothing);
+  });
 }

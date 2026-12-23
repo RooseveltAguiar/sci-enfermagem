@@ -1,25 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../providers/auth_provider.dart';
 import '../../../providers/frequencia_provider.dart';
 
-final faltasAlunoProvider =
-    FutureProvider.autoDispose.family<List<Frequencia>, String>((ref, alunoId) async {
-  final supabase = ref.read(supabaseClientProvider);
-  final response = await supabase
-      .from('frequencias')
-      .select(
-          '*, usuarios!frequencias_aluno_id_fkey(nome), alocacoes_alunos(campos_estagio(nome)), turnos(tipo)')
-      .eq('aluno_id', alunoId)
-      .inFilter('status', const ['ausente', 'rejeitado', 'abonado_pend_ratificacao'])
-      .isFilter('deleted_at', null)
-      .order('data_registro', ascending: false);
-
-  return (response as List)
-      .map((json) => Frequencia.fromJson(Map<String, dynamic>.from(json as Map)))
-      .toList();
-});
+export '../../../providers/frequencia_provider.dart' show faltasAlunoProvider;
 
 class FaltasAlunoScreen extends ConsumerWidget {
   final String alunoId;

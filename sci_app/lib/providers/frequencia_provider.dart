@@ -2,6 +2,28 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'auth_provider.dart';
 
+String? formatarTimestampFortaleza(String? raw) {
+  if (raw == null) return null;
+  final texto = raw.trim();
+  if (texto.isEmpty || !texto.contains(':')) return null;
+
+  final parsed = DateTime.tryParse(texto);
+  if (parsed == null) return null;
+
+  final temTimezone =
+      RegExp(r'(Z|z|[+-]\d{2}(:?\d{2})?)$').hasMatch(texto);
+  final dt =
+      temTimezone ? parsed.toUtc().subtract(const Duration(hours: 3)) : parsed;
+
+  final d = dt.day.toString().padLeft(2, '0');
+  final m = dt.month.toString().padLeft(2, '0');
+  final y = dt.year.toString().padLeft(4, '0');
+  final h = dt.hour.toString().padLeft(2, '0');
+  final min = dt.minute.toString().padLeft(2, '0');
+  final s = dt.second.toString().padLeft(2, '0');
+  return '$d/$m/$y $h:$min:$s';
+}
+
 class Frequencia {
   final String id;
   final String alunoId;
@@ -22,6 +44,8 @@ class Frequencia {
   final double? lngSaida;
   final String? timestampEntradaCliente;
   final String? timestampSaidaCliente;
+  final String? timestampServidor;
+  final String? timestampSaidaServidor;
   final bool gpsSaidaDisponivel;
   final double? distanciaSaidaMetros;
   final bool mockLocationSaidaDetectado;
@@ -48,6 +72,8 @@ class Frequencia {
     this.lngSaida,
     this.timestampEntradaCliente,
     this.timestampSaidaCliente,
+    this.timestampServidor,
+    this.timestampSaidaServidor,
     this.gpsSaidaDisponivel = false,
     this.distanciaSaidaMetros,
     this.mockLocationSaidaDetectado = false,
@@ -76,6 +102,8 @@ class Frequencia {
       lngSaida: json['lng_saida'] != null ? (json['lng_saida'] as num).toDouble() : null,
       timestampEntradaCliente: (json['timestamp_entrada_cliente'] ?? json['timestamp_cliente'] ?? json['timestamp_servidor'])?.toString(),
       timestampSaidaCliente: (json['timestamp_saida_cliente'] ?? json['timestamp_saida_servidor'])?.toString(),
+      timestampServidor: json['timestamp_servidor']?.toString(),
+      timestampSaidaServidor: json['timestamp_saida_servidor']?.toString(),
       gpsSaidaDisponivel: json['gps_saida_disponivel'] ?? false,
       distanciaSaidaMetros: json['distancia_saida_metros'] != null ? (json['distancia_saida_metros'] as num).toDouble() : null,
       mockLocationSaidaDetectado: json['mock_location_saida_detectado'] ?? false,
@@ -191,15 +219,23 @@ class FrequenciaNotifier extends StateNotifier<AsyncValue<List<Frequencia>>> {
   Future<void> rejeitarFrequencia(String id, String justificativa) async {
     try {
       final supabase = ref.read(supabaseClientProvider);
-      final userId = supabase.auth.currentUser?.id;
-      await supabase.from('rejeicoes').insert({
-        'frequencia_id': id,
-        'rejeitado_por': userId,
-        'created_by': userId,
-        'etapa': 'validacao',
-        'justificativa': justificativa,
-      });
+      await supabase.rpc(
+        'fn_rejeitar_frequencia',
+        params: {
+          'p_frequencia_id': id,
+          'p_justificativa': justificativa.trim(),
+        },
+      );
       _removerDaLista(id);
+      ref.invalidate(pendentesValidacaoProvider);
+      ref.invalidate(faltasAlunoProvider);
+      ref.invalidate(historicoAlunoProvider);
+      ref.invalidate(frequenciaHojeProvider);
+      ref.invalidate(auditoriaFrequenciaProvider(id));
+      ref.invalidate(frequenciaDetalheProvider(id));
+    } on PostgrestException catch (e) {
+      final cleaned = e.message.replaceFirst(RegExp(r'^SCI:\s*'), '').trim();
+      throw Exception(cleaned.isNotEmpty ? cleaned : e.message);
     } catch (e) {
       rethrow;
     }
@@ -385,6 +421,23 @@ final historicoAlunoProvider = StateNotifierProvider<FrequenciaNotifier, AsyncVa
   return notifier;
 });
 
+final faltasAlunoProvider =
+    FutureProvider.autoDispose.family<List<Frequencia>, String>((ref, alunoId) async {
+  final supabase = ref.read(supabaseClientProvider);
+  final response = await supabase
+      .from('frequencias')
+      .select(
+          '*, usuarios!frequencias_aluno_id_fkey(nome), alocacoes_alunos(campos_estagio(nome)), turnos(tipo)')
+      .eq('aluno_id', alunoId)
+      .inFilter('status', const ['ausente', 'rejeitado', 'abonado_pend_ratificacao'])
+      .isFilter('deleted_at', null)
+      .order('data_registro', ascending: false);
+
+  return (response as List)
+      .map((json) => Frequencia.fromJson(Map<String, dynamic>.from(json as Map)))
+      .toList();
+});
+
 // Provider para trilha de auditoria
 final auditoriaFrequenciaProvider = FutureProvider.family<List<dynamic>, String>((ref, frequenciaId) async {
   final supabase = ref.read(supabaseClientProvider);
@@ -433,12 +486,14 @@ final auditoriaFrequenciaProvider = FutureProvider.family<List<dynamic>, String>
           : 'Aluno';
       final status = (freqRes['status'] ?? 'pendente_validacao').toString();
       final dataReg = (freqRes['data_registro'] ?? freqRes['created_at'] ?? DateTime.now().toString().split(' ').first).toString();
+      final tsEntrada = (freqRes['timestamp_servidor'] ?? freqRes['created_at'] ?? dataReg).toString();
+      final tsStatus = (freqRes['updated_at'] ?? freqRes['timestamp_servidor'] ?? dataReg).toString();
 
       final auditList = <Map<String, dynamic>>[
         {
           'status_novo': 'pendente_validacao',
           'ator_nome': alunoNome,
-          'timestamp_alteracao': '$dataReg (Registro de Frequência)',
+          'timestamp_alteracao': tsEntrada,
         },
       ];
 
@@ -446,7 +501,7 @@ final auditoriaFrequenciaProvider = FutureProvider.family<List<dynamic>, String>
         auditList.add({
           'status_novo': status,
           'ator_nome': status == 'validado' ? 'Preceptor / Supervisor' : (status == 'ratificado' ? 'Professor Orientador' : 'Avaliador'),
-          'timestamp_alteracao': '$dataReg (Atualização de Status)',
+          'timestamp_alteracao': tsStatus,
         });
       }
 

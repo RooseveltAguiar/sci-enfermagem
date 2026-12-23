@@ -148,13 +148,23 @@ class ValidarDetalheScreen extends ConsumerWidget {
 
             const SizedBox(height: 24),
             
-            // Auditoria resumida (Poderia chamar o Provider para detalhes completos)
+            // Auditoria resumida
             const Text('Auditoria Resumida', style: TextStyle(fontWeight: FontWeight.bold)),
             ListTile(
-              leading: const Icon(Icons.history),
-              title: const Text('Registro criado pelo dispositivo do aluno'),
-              subtitle: Text(freq.dataRegistro), // Em prod usar timestamp_servidor
+              leading: const Icon(Icons.login),
+              title: const Text('Entrada registrada pelo dispositivo do aluno'),
+              subtitle: Text(
+                formatarTimestampFortaleza(freq.timestampServidor) ?? freq.dataRegistro,
+              ),
             ),
+            if (formatarTimestampFortaleza(freq.timestampSaidaServidor) != null)
+              ListTile(
+                leading: const Icon(Icons.logout),
+                title: const Text('Saída registrada pelo dispositivo do aluno'),
+                subtitle: Text(
+                  formatarTimestampFortaleza(freq.timestampSaidaServidor)!,
+                ),
+              ),
             const SizedBox(height: 48),
             
             // Acoes
@@ -247,7 +257,7 @@ class ValidarDetalheScreen extends ConsumerWidget {
               FilledButton(
                 style: FilledButton.styleFrom(backgroundColor: Colors.red),
                 onPressed: () async {
-                  if (textController.text.length >= 20) {
+                  if (textController.text.trim().length >= 20) {
                     Navigator.pop(ctx);
                     try {
                       await ref.read(pendentesValidacaoProvider.notifier).rejeitarFrequencia(freq.id, textController.text);

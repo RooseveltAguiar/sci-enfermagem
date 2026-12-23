@@ -102,6 +102,105 @@ void main() {
           })).called(1);
     });
   });
+
+  group('FrequenciaNotifier.rejeitarFrequencia (Pacote 07)', () {
+    test(
+        'chama rpc fn_rejeitar_frequencia com p_frequencia_id e p_justificativa e nao toca em rejeicoes',
+        () async {
+      final mockSupabase = MockSupabaseClient();
+      final mockRpcBuilder = MockPostgrestRpcBuilder();
+
+      when(() => mockSupabase.rpc('fn_rejeitar_frequencia',
+              params: any(named: 'params')))
+          .thenAnswer((_) => mockRpcBuilder);
+      _stubAwaitRpc(mockRpcBuilder, value: 'rej-001');
+
+      final container = ProviderContainer(
+        overrides: [
+          supabaseClientProvider.overrideWithValue(mockSupabase),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = FrequenciaNotifier(container.read(providerRefHelper));
+      await notifier.rejeitarFrequencia(
+        'freq-abc',
+        '  Justificativa valida com mais de vinte caracteres  ',
+      );
+
+      verify(() => mockSupabase.rpc('fn_rejeitar_frequencia', params: {
+            'p_frequencia_id': 'freq-abc',
+            'p_justificativa':
+                'Justificativa valida com mais de vinte caracteres',
+          })).called(1);
+      verifyNever(() => mockSupabase.from('rejeicoes'));
+    });
+
+    test('repassa erro do servidor sem falso sucesso', () async {
+      final mockSupabase = MockSupabaseClient();
+
+      when(() => mockSupabase.rpc('fn_rejeitar_frequencia',
+              params: any(named: 'params')))
+          .thenThrow(
+        const PostgrestException(
+          message:
+              'SCI: a justificativa precisa de pelo menos 20 caracteres.',
+        ),
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          supabaseClientProvider.overrideWithValue(mockSupabase),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = FrequenciaNotifier(container.read(providerRefHelper));
+      await expectLater(
+        () => notifier.rejeitarFrequencia('freq-abc', 'curta'),
+        throwsA(
+          isA<Exception>().having(
+            (e) => e.toString(),
+            'message',
+            contains('20 caracteres'),
+          ),
+        ),
+      );
+      verifyNever(() => mockSupabase.from('rejeicoes'));
+    });
+  });
+
+  group('formatarTimestampFortaleza e campos servidor (Pacote 07)', () {
+    test('converte timestamp UTC para America/Fortaleza dd/MM/yyyy HH:mm:ss',
+        () {
+      expect(
+        formatarTimestampFortaleza('2026-12-23T02:10:21.449+00:00'),
+        equals('22/12/2026 23:10:21'),
+      );
+      expect(formatarTimestampFortaleza('2026-12-22'), isNull);
+      expect(formatarTimestampFortaleza(null), isNull);
+    });
+
+    test('Frequencia.fromJson carrega timestamp_servidor e timestamp_saida_servidor',
+        () {
+      final freq = Frequencia.fromJson({
+        'id': 'freq-srv',
+        'aluno_id': 'aluno-001',
+        'data_registro': '2026-12-22',
+        'status': 'pendente_validacao',
+        'gps_disponivel': true,
+        'mock_location_detectado': false,
+        'timestamp_servidor': '2026-12-23T02:10:21.449+00:00',
+        'timestamp_saida_servidor': '2026-12-23T04:15:30.000+00:00',
+      });
+
+      expect(freq.timestampServidor, equals('2026-12-23T02:10:21.449+00:00'));
+      expect(
+        freq.timestampSaidaServidor,
+        equals('2026-12-23T04:15:30.000+00:00'),
+      );
+    });
+  });
 }
 
 final providerRefHelper = Provider<Ref>((ref) => ref);

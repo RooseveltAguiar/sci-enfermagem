@@ -121,9 +121,8 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
         }
       } catch (_) {}
 
-      // 4. Alunos Alocados no Campo (fonte única: alocacoes_alunos)
+      // 4. Alunos Alocados no Campo (fonte única: alocacoes_alunos — 1 linha por alocação)
       final listaAlunos = <Map<String, dynamic>>[];
-      final alunoIdsJaAdicionados = <String>{};
 
       final alocacoesRes = await supabase
           .from('alocacoes_alunos')
@@ -135,7 +134,7 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
         final usr = row['usuarios'] as Map<String, dynamic>?;
         final trn = row['turnos'] as Map<String, dynamic>?;
         final aId = (row['aluno_id'] ?? usr?['id'] ?? '').toString();
-        if (aId.isNotEmpty && alunoIdsJaAdicionados.add(aId)) {
+        if (aId.isNotEmpty) {
           final dtInicioStr = row['data_inicio']?.toString() ?? '';
           final turnoStr = _formatarTurnoNome(trn?['tipo'] ?? row['turno'] ?? 'manha');
           final freqStats = freqPorAluno[aId];
@@ -234,7 +233,6 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
 
   Future<void> _desalocarAluno(Map<String, dynamic> aluno) async {
     final nome = aluno['nome']?.toString() ?? 'o aluno';
-    final alunoId = aluno['aluno_id']?.toString() ?? '';
     final alocId = aluno['alocacao_id']?.toString() ?? '';
 
     final confirmou = await showDialog<bool>(
@@ -285,7 +283,7 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
       }
 
       setState(() {
-        _alunos.removeWhere((a) => a['aluno_id'] == alunoId);
+        _alunos.removeWhere((a) => a['alocacao_id'] == alocId);
       });
 
       if (mounted) {
@@ -840,37 +838,55 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
                   const SizedBox(height: 28),
 
                   // Cabeçalho da Seção de Alunos com o Botão "+ Alocar Aluno"
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Alunos Alocados (${_alunos.length})',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
-                        ),
-                      ),
-                      Row(
+                  Builder(
+                    builder: (context) {
+                      final alunosDistintos = _alunos
+                          .map((a) => (a['aluno_id'] ?? '').toString())
+                          .where((id) => id.isNotEmpty)
+                          .toSet()
+                          .length;
+                      final totalAlocacoes = _alunos.length;
+                      final chipTexto = totalAlocacoes > alunosDistintos
+                          ? '$alunosDistintos alunos, $totalAlocacoes alocações'
+                          : '$alunosDistintos ativos';
+
+                      return Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        runSpacing: 8,
                         children: [
-                          FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: const Color(0xFF1B6B45),
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          Text(
+                            'Alunos Alocados ($alunosDistintos)',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
                             ),
-                            icon: const Icon(Icons.person_add_alt_1, size: 18),
-                            label: const Text('Alocar Aluno'),
-                            onPressed: _abrirModalAlocarAluno,
                           ),
-                          const SizedBox(width: 8),
-                          Chip(
-                            label: Text('${_alunos.length} ativos'),
-                            backgroundColor: Colors.teal.shade50,
-                            labelStyle: TextStyle(color: Colors.teal.shade900, fontWeight: FontWeight.bold),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFF1B6B45),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                ),
+                                icon: const Icon(Icons.person_add_alt_1, size: 18),
+                                label: const Text('Alocar Aluno'),
+                                onPressed: _abrirModalAlocarAluno,
+                              ),
+                              const SizedBox(width: 8),
+                              Chip(
+                                label: Text(chipTexto),
+                                backgroundColor: Colors.teal.shade50,
+                                labelStyle: TextStyle(color: Colors.teal.shade900, fontWeight: FontWeight.bold),
+                              ),
+                            ],
                           ),
                         ],
-                      ),
-                    ],
+                      );
+                    },
                   ),
 
                   const SizedBox(height: 14),

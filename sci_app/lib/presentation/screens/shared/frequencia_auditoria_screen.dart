@@ -89,11 +89,13 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
 
               final statusAtual = freq?.status ?? (linhas.isNotEmpty ? (linhas.last['status_novo'] ?? 'pendente_validacao') : 'pendente_validacao');
               final isAvaliador = userProfile == 'supervisor' || userProfile == 'professor' || userProfile == 'coordenacao';
+              final entradaFmt = formatarTimestampFortaleza(freq?.timestampServidor);
+              final saidaFmt = formatarTimestampFortaleza(freq?.timestampSaidaServidor);
 
               return Column(
                 children: [
-                  // Card com as Coordenadas de GPS do Aluno
-                  if (temGpsValido)
+                  // Card com as Coordenadas de GPS do Aluno e/ou Horários do Servidor
+                  if (temGpsValido || entradaFmt != null || saidaFmt != null)
                     Container(
                       margin: const EdgeInsets.all(16),
                       padding: const EdgeInsets.all(14),
@@ -112,10 +114,16 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
                       child: Row(
                         children: [
                           CircleAvatar(
-                            backgroundColor: freq?.mockLocationDetectado == true ? Colors.amber.shade100 : Colors.teal.shade100,
+                            backgroundColor: freq?.mockLocationDetectado == true
+                                ? Colors.amber.shade100
+                                : (temGpsValido ? Colors.teal.shade100 : Colors.blueGrey.shade100),
                             child: Icon(
-                              freq?.mockLocationDetectado == true ? Icons.warning_amber_rounded : Icons.my_location,
-                              color: freq?.mockLocationDetectado == true ? Colors.amber.shade900 : Colors.teal.shade900,
+                              freq?.mockLocationDetectado == true
+                                  ? Icons.warning_amber_rounded
+                                  : (temGpsValido ? Icons.my_location : Icons.schedule),
+                              color: freq?.mockLocationDetectado == true
+                                  ? Colors.amber.shade900
+                                  : (temGpsValido ? Colors.teal.shade900 : Colors.blueGrey.shade900),
                             ),
                           ),
                           const SizedBox(width: 14),
@@ -123,20 +131,36 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
-                                  'Ponto de GPS do Registro',
-                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Lat: ${latEntrada.toStringAsFixed(6)} | Lng: ${lngEntrada.toStringAsFixed(6)}',
-                                  style: TextStyle(color: Colors.grey.shade800, fontSize: 12),
-                                ),
-                                if (freq?.distanciaMetros != null) ...[
+                                if (temGpsValido) ...[
+                                  const Text(
+                                    'Ponto de GPS do Registro',
+                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                  ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    'Distância do Campo: ${freq!.distanciaMetros!.toStringAsFixed(0)}m',
-                                    style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
+                                    'Lat: ${latEntrada.toStringAsFixed(6)} | Lng: ${lngEntrada.toStringAsFixed(6)}',
+                                    style: TextStyle(color: Colors.grey.shade800, fontSize: 12),
+                                  ),
+                                  if (freq?.distanciaMetros != null) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Distância do Campo: ${freq!.distanciaMetros!.toStringAsFixed(0)}m',
+                                      style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
+                                    ),
+                                  ],
+                                ],
+                                if (entradaFmt != null) ...[
+                                  if (temGpsValido) const SizedBox(height: 4),
+                                  Text(
+                                    'Entrada: $entradaFmt',
+                                    style: TextStyle(color: Colors.grey.shade800, fontSize: 12, fontWeight: FontWeight.w500),
+                                  ),
+                                ],
+                                if (saidaFmt != null) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Saída: $saidaFmt',
+                                    style: TextStyle(color: Colors.grey.shade800, fontSize: 12, fontWeight: FontWeight.w500),
                                   ),
                                 ],
                               ],
@@ -178,13 +202,16 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
                           color = Colors.grey;
                         }
 
+                        final rawTs = linha['timestamp_alteracao']?.toString() ?? '';
+                        final tsFormatado = formatarTimestampFortaleza(rawTs) ?? rawTs;
+
                         return TimelineTile(
                           isFirst: index == 0,
                           isLast: index == linhas.length - 1,
                           icon: icon,
                           color: color,
                           title: _buildActionText(statusNovo, linha['ator_nome']),
-                          subtitle: linha['timestamp_alteracao'],
+                          subtitle: tsFormatado,
                         );
                       },
                     ),
@@ -211,6 +238,7 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
     bool isAvaliador,
   ) {
     final podeValidar = isAvaliador && statusAtual == 'pendente_validacao';
+    final podeRejeitar = userProfile == 'supervisor' && statusAtual == 'pendente_validacao';
     final podeRatificar = userProfile == 'coordenacao' && statusAtual == 'abonado_pend_ratificacao';
     final podeRegistrarAbono =
         userProfile == 'professor' && (statusAtual == 'ausente' || statusAtual == 'rejeitado');
@@ -257,19 +285,21 @@ class FrequenciaAuditoriaScreen extends ConsumerWidget {
                     onPressed: () => _confirmarValidacaoModal(context, ref),
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.red.shade700,
-                      side: BorderSide(color: Colors.red.shade400),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
+                if (podeRejeitar) ...[
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.red.shade700,
+                        side: BorderSide(color: Colors.red.shade400),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                      icon: const Icon(Icons.cancel_outlined),
+                      label: const Text('REJEITAR...'),
+                      onPressed: () => _showRejeitarModal(context, ref),
                     ),
-                    icon: const Icon(Icons.cancel_outlined),
-                    label: const Text('REJEITAR...'),
-                    onPressed: () => _showRejeitarModal(context, ref),
                   ),
-                ),
+                ],
               ],
             ),
           if (podeRatificar)

@@ -92,6 +92,7 @@ class AuthNotifier extends StateNotifier<AsyncValue<void>> {
     _ref.invalidate(pendentesRatificacaoProvider);
     _ref.invalidate(historicoAlunoProvider);
     _ref.invalidate(frequenciaHojeProvider);
+    _ref.invalidate(faltasAlunoProvider);
     _ref.invalidate(saldoBancoHorasProvider);
     _ref.invalidate(lancamentosBancoHorasProvider);
     _ref.invalidate(configuracoesJornadaProvider);
