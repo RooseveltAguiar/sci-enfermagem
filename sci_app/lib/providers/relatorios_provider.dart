@@ -133,8 +133,9 @@ String _formatarTurnoLabel(String t) {
 /// aplicando a mesma regra de cálculo do painel do aluno:
 /// Pendentes, Validadas, Ratificadas, Ausentes e Frequência (%).
 List<Map<String, dynamic>> agruparFrequenciaPorUsuario(
-  List<Map<String, dynamic>> rawDados,
-) {
+  List<Map<String, dynamic>> rawDados, {
+  double limiar = 75.0,
+}) {
   if (rawDados.isEmpty) return [];
 
   final Map<String, List<Map<String, dynamic>>> porAluno = {};
@@ -209,9 +210,10 @@ List<Map<String, dynamic>> agruparFrequenciaPorUsuario(
     final int totalAvaliadas = presentes + ausentes;
     final double? pct = totalAvaliadas == 0 ? null : (presentes / totalAvaliadas) * 100.0;
     final String? pctStr = pct != null ? '${pct.toStringAsFixed(0)}%' : null;
+    final int limiarInt = limiar.round();
     final String situacao = pct == null
         ? 'Sem registros'
-        : (pct < 75.0 ? 'Atenção < 75%' : 'Regular ≥ 75%');
+        : (pct < limiar ? 'Atenção < $limiarInt%' : 'Regular ≥ $limiarInt%');
 
     resultado.add({
       'aluno_id': alunoId,

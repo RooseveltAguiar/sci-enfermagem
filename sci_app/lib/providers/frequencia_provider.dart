@@ -114,6 +114,10 @@ class FrequenciaNotifier extends StateNotifier<AsyncValue<List<Frequencia>>> {
     state = const AsyncValue.loading();
     try {
       final supabase = ref.read(supabaseClientProvider);
+      if (supabase.auth.currentUser == null) {
+        state = const AsyncValue.data([]);
+        return;
+      }
       final response = await supabase
           .from('frequencias')
           .select('*, usuarios!frequencias_aluno_id_fkey(nome), alocacoes_alunos(campos_estagio(nome)), turnos(tipo)')
@@ -132,6 +136,10 @@ class FrequenciaNotifier extends StateNotifier<AsyncValue<List<Frequencia>>> {
     state = const AsyncValue.loading();
     try {
       final supabase = ref.read(supabaseClientProvider);
+      if (supabase.auth.currentUser == null) {
+        state = const AsyncValue.data([]);
+        return;
+      }
       final response = await supabase
           .from('frequencias')
           .select('*, usuarios!frequencias_aluno_id_fkey(nome), alocacoes_alunos(campos_estagio(nome)), turnos(tipo)')

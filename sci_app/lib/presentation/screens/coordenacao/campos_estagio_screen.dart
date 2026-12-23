@@ -22,6 +22,11 @@ class CamposEstagioScreen extends ConsumerWidget {
               ref.read(camposProvider.notifier).loadCampos();
             },
           ),
+          IconButton(
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: 'Configurações',
+            onPressed: () => context.push('/coordenacao/configuracoes'),
+          ),
           const LogoutButton(),
         ],
       ),

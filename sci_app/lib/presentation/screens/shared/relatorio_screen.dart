@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../providers/configuracoes_provider.dart';
 import '../../../../providers/relatorios_provider.dart';
 import '../../widgets/logout_button.dart';
 
@@ -56,9 +57,9 @@ class _RelatorioScreenState extends ConsumerState<RelatorioScreen> {
     }
   }
 
-  bool _isAbaixo75(Map<String, dynamic> row) {
+  bool _isAbaixoLimiar(Map<String, dynamic> row, double limiar) {
     final pct = extrairPercentualFrequencia(row);
-    return pct != null && pct < 75.0;
+    return pct != null && pct < limiar;
   }
 
   Future<void> _selecionarPeriodo() async {
@@ -144,26 +145,29 @@ class _RelatorioScreenState extends ConsumerState<RelatorioScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(relatorioProvider(widget.tipo));
+    final limiarAsync = ref.watch(limiarFrequenciaProvider);
+    final limiar = limiarAsync.value ?? 75.0;
+    final limiarInt = limiar.round();
     final isFrequencia = widget.tipo == 'frequencia';
 
     final List<Map<String, dynamic>> rawFrequencia = List.from(state.dados);
 
     // Agrupa os registros de frequência por usuário (aluno)
     final List<Map<String, dynamic>> baseDados = isFrequencia
-        ? agruparFrequenciaPorUsuario(rawFrequencia)
+        ? agruparFrequenciaPorUsuario(rawFrequencia, limiar: limiar)
         : rawFrequencia;
 
-    final int abaixo75Count = isFrequencia
-        ? baseDados.where(_isAbaixo75).length
+    final int abaixoLimiarCount = isFrequencia
+        ? baseDados.where((r) => _isAbaixoLimiar(r, limiar)).length
         : 0;
     final int regularCount = isFrequencia
-        ? baseDados.where((r) => !_isAbaixo75(r)).length
+        ? baseDados.where((r) => !_isAbaixoLimiar(r, limiar)).length
         : 0;
 
     List<Map<String, dynamic>> dados = baseDados.where((row) {
       if (!isFrequencia || _filtroFrequencia == 'todos') return true;
-      if (_filtroFrequencia == 'abaixo_75') return _isAbaixo75(row);
-      if (_filtroFrequencia == 'regular') return !_isAbaixo75(row);
+      if (_filtroFrequencia == 'abaixo_75') return _isAbaixoLimiar(row, limiar);
+      if (_filtroFrequencia == 'regular') return !_isAbaixoLimiar(row, limiar);
       return true;
     }).toList();
 
@@ -260,7 +264,7 @@ class _RelatorioScreenState extends ConsumerState<RelatorioScreen> {
                             color: Colors.red.shade800,
                           ),
                           label: Text(
-                            'Abaixo de 75% ($abaixo75Count)',
+                            'Abaixo de $limiarInt% ($abaixoLimiarCount)',
                             style: TextStyle(
                               fontWeight: _filtroFrequencia == 'abaixo_75'
                                   ? FontWeight.bold
@@ -286,7 +290,7 @@ class _RelatorioScreenState extends ConsumerState<RelatorioScreen> {
                             color: Colors.green.shade800,
                           ),
                           label: Text(
-                            'Regular ≥ 75% ($regularCount)',
+                            'Regular ≥ $limiarInt% ($regularCount)',
                             style: TextStyle(
                               fontWeight: _filtroFrequencia == 'regular'
                                   ? FontWeight.bold
@@ -412,7 +416,7 @@ class _RelatorioScreenState extends ConsumerState<RelatorioScreen> {
                                             );
                                           }).toList(),
                                           rows: dados.take(_limitePagina).map((row) {
-                                            final emRisco = isFrequencia && _isAbaixo75(row);
+                                            final emRisco = isFrequencia && _isAbaixoLimiar(row, limiar);
                                             return DataRow(
                                               cells: colunasExibicao.map((col) {
                                                 final valorFormatted = _formatCellValue(col, row[col]);
@@ -559,7 +563,8 @@ class _RelatorioScreenState extends ConsumerState<RelatorioScreen> {
     final faltas = row['faltas']?.toString() ?? '0';
     final totalDias = row['total_dias']?.toString() ?? '0';
     final resumoValidados = row['_resumo_validados']?.toString();
-    final emRisco = percentual != null && _isAbaixo75(row);
+    final limiar = ref.read(limiarFrequenciaProvider).value ?? 75.0;
+    final emRisco = percentual != null && _isAbaixoLimiar(row, limiar);
     final registrosDetalhe = (row['_registros_detalhe'] as List?)
             ?.map((e) => Map<String, dynamic>.from(e as Map))
             .toList() ??

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../providers/frequencia_provider.dart';
+
 class ValidarListaScreen extends ConsumerWidget {
   const ValidarListaScreen({super.key});
 
@@ -13,8 +14,38 @@ class ValidarListaScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('Lista de Validação')),
       body: pendentesAsync.when(
         data: (frequencias) {
+          if (frequencias.isEmpty) {
+            return RefreshIndicator(
+              onRefresh: () async =>
+                  ref.read(pendentesValidacaoProvider.notifier).loadPendentesValidacao(),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: const [
+                  SizedBox(height: 120),
+                  Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24.0),
+                      child: Column(
+                        children: [
+                          Icon(Icons.check_circle_outline, size: 64, color: Colors.grey),
+                          SizedBox(height: 16),
+                          Text(
+                            'Nenhuma presença pendente de validação.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 16, color: Colors.black54),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+
           return RefreshIndicator(
-            onRefresh: () async => ref.read(pendentesValidacaoProvider.notifier).loadPendentesValidacao(),
+            onRefresh: () async =>
+                ref.read(pendentesValidacaoProvider.notifier).loadPendentesValidacao(),
             child: ListView.builder(
               itemCount: frequencias.length,
               itemBuilder: (context, index) {
@@ -31,7 +62,8 @@ class ValidarListaScreen extends ConsumerWidget {
             ),
           );
         },
-        loading: () => const Center(child: CircularProgressIndicator(semanticsLabel: 'Carregando...')),
+        loading: () =>
+            const Center(child: CircularProgressIndicator(semanticsLabel: 'Carregando...')),
         error: (err, stack) => Center(child: Text('Erro: $err')),
       ),
     );

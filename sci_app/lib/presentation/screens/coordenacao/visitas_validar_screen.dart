@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../providers/visitas_provider.dart';
 import '../../widgets/confirmation_bottom_sheet.dart';
 
@@ -227,6 +228,11 @@ class _VisitasValidarScreenState extends ConsumerState<VisitasValidarScreen> {
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: () => ref.invalidate(visitasPendentesProvider),
+          ),
+          IconButton(
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: 'Configurações',
+            onPressed: () => context.push('/coordenacao/configuracoes'),
           ),
         ],
       ),

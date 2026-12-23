@@ -1,6 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/utils/cpf_formatter.dart';
+import 'avaliacoes_provider.dart' hide pendentesValidacaoProvider;
+import 'campos_provider.dart';
+import 'configuracoes_provider.dart';
+import 'frequencia_provider.dart';
+import 'notificacoes_provider.dart';
+import 'professor_turmas_provider.dart';
 
 final supabaseClientProvider = Provider<SupabaseClient>((ref) {
   return Supabase.instance.client;
@@ -63,11 +69,19 @@ class AuthNotifier extends StateNotifier<AsyncValue<void>> {
   }
 
   Future<void> logout() async {
-    _ref.invalidate(userProfileProvider);
-    _ref.invalidate(usuarioAtualProvider);
     try {
       await _supabase.auth.signOut();
     } catch (_) {}
+    _ref.invalidate(userProfileProvider);
+    _ref.invalidate(usuarioAtualProvider);
+    _ref.invalidate(notificacoesProvider);
+    _ref.invalidate(avaliacoesProvider);
+    _ref.invalidate(camposProvider);
+    _ref.invalidate(pendentesValidacaoProvider);
+    _ref.invalidate(pendentesRatificacaoProvider);
+    _ref.invalidate(historicoAlunoProvider);
+    _ref.invalidate(alunosDoProfessorProvider);
+    _ref.invalidate(limiarFrequenciaProvider);
   }
 }
 

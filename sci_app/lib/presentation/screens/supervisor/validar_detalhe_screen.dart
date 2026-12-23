@@ -92,31 +92,49 @@ class ValidarDetalheScreen extends ConsumerWidget {
                             const SizedBox(height: 4),
                             Text(anexo.justificativa),
                             const Divider(height: 24),
-                            Row(
-                              children: [
-                                Icon(
-                                  anexo.mimeType.contains('pdf') ? Icons.picture_as_pdf : Icons.image,
-                                  color: Colors.blue.shade700,
-                                  size: 32,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(anexo.nomeArquivo, style: const TextStyle(fontWeight: FontWeight.bold)),
-                                      Text('Documento privado (URL Assinada)', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
-                                    ],
+                            if (anexo.temDocumento)
+                              Row(
+                                children: [
+                                  Icon(
+                                    (anexo.mimeType ?? '').contains('pdf')
+                                        ? Icons.picture_as_pdf
+                                        : Icons.image,
+                                    color: Colors.blue.shade700,
+                                    size: 32,
                                   ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          anexo.nomeArquivo ?? 'Documento',
+                                          style: const TextStyle(fontWeight: FontWeight.bold),
+                                        ),
+                                        Text(
+                                          'Documento privado (URL Assinada)',
+                                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  FilledButton.icon(
+                                    style: FilledButton.styleFrom(backgroundColor: Colors.blue.shade700),
+                                    icon: const Icon(Icons.open_in_new, size: 18),
+                                    label: const Text('Visualizar'),
+                                    onPressed: () => _mostrarAnexoModal(context, anexo),
+                                  ),
+                                ],
+                              )
+                            else
+                              Text(
+                                'Abono sem documento anexado.',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontStyle: FontStyle.italic,
+                                  color: Colors.grey.shade700,
                                 ),
-                                FilledButton.icon(
-                                  style: FilledButton.styleFrom(backgroundColor: Colors.blue.shade700),
-                                  icon: const Icon(Icons.open_in_new, size: 18),
-                                  label: const Text('Visualizar'),
-                                  onPressed: () => _mostrarAnexoModal(context, anexo),
-                                ),
-                              ],
-                            ),
+                              ),
                           ],
                         ),
                       ),
@@ -256,10 +274,13 @@ class ValidarDetalheScreen extends ConsumerWidget {
   }
 
   void _mostrarAnexoModal(BuildContext context, AnexoAbonoInfo anexo) {
+    final nomeArquivo = anexo.nomeArquivo ?? 'Documento';
+    final signedUrl = anexo.signedUrl ?? '';
+    final mimeType = anexo.mimeType ?? '';
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(anexo.nomeArquivo),
+        title: Text(nomeArquivo),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -269,14 +290,14 @@ class ValidarDetalheScreen extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(color: Colors.grey.shade200, borderRadius: BorderRadius.circular(6)),
-              child: SelectableText(anexo.signedUrl, style: const TextStyle(fontSize: 11, fontFamily: 'monospace')),
+              child: SelectableText(signedUrl, style: const TextStyle(fontSize: 11, fontFamily: 'monospace')),
             ),
             const SizedBox(height: 16),
-            if (anexo.mimeType.contains('image'))
+            if (mimeType.contains('image') && signedUrl.isNotEmpty)
               Flexible(
                 child: Center(
                   child: Image.network(
-                    anexo.signedUrl,
+                    signedUrl,
                     errorBuilder: (context, error, stackTrace) => const Text('Não foi possível carregar a pré-visualização da imagem.'),
                   ),
                 ),

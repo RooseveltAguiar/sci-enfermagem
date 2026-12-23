@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'router/app_router.dart';
 
@@ -56,6 +57,8 @@ void main() async {
     url: supabaseUrl,
     publishableKey: supabaseAnonKey,
   );
+
+  GoRouter.optionURLReflectsImperativeAPIs = true;
 
   runApp(
     // O ProviderScope é obrigatório na raiz para o Riverpod funcionar

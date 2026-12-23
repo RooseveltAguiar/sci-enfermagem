@@ -17,23 +17,41 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:sci_app/data/models/usuario_model.dart';
 import 'package:sci_app/data/repositories/usuarios_repository.dart';
+import 'package:sci_app/providers/auth_provider.dart';
 import 'package:sci_app/providers/usuarios_provider.dart';
 
 class MockUsuariosRepository extends Mock implements UsuariosRepository {}
 
+class MockSupabaseClient extends Mock implements SupabaseClient {}
+
+class MockGoTrueClient extends Mock implements GoTrueClient {}
+
+class MockUser extends Mock implements User {}
+
 void main() {
   late MockUsuariosRepository mockRepo;
+  late MockSupabaseClient mockSupabase;
+  late MockGoTrueClient mockAuth;
+  late MockUser mockUser;
 
   setUp(() {
     mockRepo = MockUsuariosRepository();
+    mockSupabase = MockSupabaseClient();
+    mockAuth = MockGoTrueClient();
+    mockUser = MockUser();
+    when(() => mockSupabase.auth).thenReturn(mockAuth);
+    when(() => mockAuth.currentUser).thenReturn(mockUser);
+    when(() => mockUser.id).thenReturn('coord-test');
   });
 
   ProviderContainer buildContainer() {
     final container = ProviderContainer(
       overrides: [
+        supabaseClientProvider.overrideWithValue(mockSupabase),
         usuariosRepositoryProvider.overrideWithValue(mockRepo),
       ],
     );

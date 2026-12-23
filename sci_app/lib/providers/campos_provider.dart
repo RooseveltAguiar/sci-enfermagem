@@ -301,6 +301,10 @@ class CamposNotifier extends StateNotifier<AsyncValue<List<CampoEstagio>>> {
     state = const AsyncValue.loading();
     try {
       final supabase = ref.read(supabaseClientProvider);
+      if (supabase.auth.currentUser == null) {
+        state = const AsyncValue.data([]);
+        return;
+      }
       final response = await supabase
           .from('campos_estagio')
           .select('*')

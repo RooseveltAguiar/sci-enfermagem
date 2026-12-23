@@ -2,29 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../providers/auth_provider.dart';
+import '../../../providers/configuracoes_provider.dart';
 import '../../widgets/confirmation_bottom_sheet.dart';
 import '../../widgets/logout_button.dart';
-
-final limiarFrequenciaProvider = FutureProvider.autoDispose<double>((ref) async {
-  final supabase = ref.read(supabaseClientProvider);
-  final row = await supabase
-      .from('configuracoes')
-      .select('valor')
-      .eq('chave', 'freq_limiar_pct')
-      .isFilter('escopo_id', null)
-      .isFilter('deleted_at', null)
-      .maybeSingle();
-
-  if (row == null || row['valor'] == null) {
-    throw Exception('Configuração freq_limiar_pct não encontrada no banco.');
-  }
-
-  final parsed = double.tryParse(row['valor'].toString().trim());
-  if (parsed == null) {
-    throw Exception('Valor inválido para freq_limiar_pct: ${row['valor']}');
-  }
-  return parsed.clamp(50.0, 100.0);
-});
 
 class ConfiguracoesScreen extends ConsumerStatefulWidget {
   const ConfiguracoesScreen({super.key});

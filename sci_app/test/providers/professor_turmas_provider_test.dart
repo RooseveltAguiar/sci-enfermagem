@@ -91,96 +91,58 @@ void main() {
       expect(alunos, isEmpty);
     });
 
-    test('processa turnos, alocações, fallbacks nulos, deduplicação e ordenação alfabética', () async {
+    test('consulta alocacoes_alunos (sem turmas(), sem professor_turmas), deduplica e ordena alfabeticamente', () async {
       when(() => mockUser.id).thenReturn('prof-123');
       when(() => mockAuth.currentUser).thenReturn(mockUser);
 
       final mockQueryBuilder = MockSupabaseQueryBuilder();
       final mockSelectBuilder = MockPostgrestSelectBuilder();
 
-      when(() => mockSupabase.from('professor_turmas')).thenAnswer((_) => mockQueryBuilder);
+      when(() => mockSupabase.from('alocacoes_alunos')).thenAnswer((_) => mockQueryBuilder);
       when(() => mockQueryBuilder.select(any())).thenAnswer((_) => mockSelectBuilder);
-      when(() => mockSelectBuilder.eq('professor_id', 'prof-123'))
-          .thenAnswer((_) => mockSelectBuilder);
       when(() => mockSelectBuilder.isFilter('deleted_at', null))
+          .thenAnswer((_) => mockSelectBuilder);
+      when(() => mockSelectBuilder.lte('data_inicio', any()))
+          .thenAnswer((_) => mockSelectBuilder);
+      when(() => mockSelectBuilder.or(any()))
           .thenAnswer((_) => mockSelectBuilder);
 
       final mockResponse = [
-        // Item com turno null -> deve dar continue
+        // Incompleto: ignorado
+        {'aluno_id': null, 'usuarios': {'nome': 'X'}},
+        {'aluno_id': 'a-sem-usuario', 'usuarios': null},
+        // Zélia
         {
-          'turno_id': 't-null',
-          'turnos': null,
+          'aluno_id': 'a-ze',
+          'campo_id': 'c-1',
+          'campos_estagio': {'id': 'c-1', 'nome': 'Hospital D'},
+          'turnos': {'tipo': 'manhã'},
+          'usuarios': {'nome': 'Zélia Souza', 'cpf': '999.999.999-99'},
         },
-        // Item com turno válido, mas alocacoes_alunos é null ou vazia -> ignora/processa sem erro
+        // Sem nome/cpf -> fallbacks
         {
-          'turno_id': 't-vazio',
-          'turnos': {
-            'tipo': 'noturno',
-            'campos_estagio': {'nome': 'Hospital B'},
-            'alocacoes_alunos': null,
-          }
+          'aluno_id': 'a-anonimo',
+          'campo_id': 'c-2',
+          'campos_estagio': {'id': 'c-2', 'nome': 'Hospital B'},
+          'turnos': {'tipo': 'tarde'},
+          'usuarios': {'nome': null, 'cpf': null},
         },
-        // Item com alocações contendo aluno incompleto (sem aluno_id ou sem usuario)
+        // Carlos
         {
-          'turno_id': 't-incompleto',
-          'turnos': {
-            'tipo': 'tarde',
-            'campos_estagio': {'nome': 'Hospital C'},
-            'alocacoes_alunos': [
-              {'aluno_id': null, 'usuarios': {'nome': 'X'}},
-              {'aluno_id': 'a-sem-usuario', 'usuarios': null},
-            ]
-          }
+          'aluno_id': 'a-carlos',
+          'campo_id': 'c-3',
+          'campos_estagio': {'id': 'c-3', 'nome': 'Hospital E'},
+          'turnos': {'tipo': 'integral'},
+          'usuarios': {'nome': 'Carlos Eduardo', 'cpf': '333.333.333-33'},
         },
-        // Item completo 1: Zé (para testar ordenação no fim da lista) e fallbacks nulos para nome e cpf
+        // Duplicado de Zélia
         {
-          'turno_id': 't-1',
-          'turnos': {
-            'tipo': 'manhã',
-            'campos_estagio': {'nome': 'Hospital D'},
-            'alocacoes_alunos': [
-              {
-                'aluno_id': 'a-ze',
-                'usuarios': {
-                  'nome': 'Zélia Souza',
-                  'cpf': '999.999.999-99',
-                }
-              },
-              {
-                'aluno_id': 'a-anonimo',
-                'usuarios': {
-                  'nome': null, // fallback: Aluno a-anonimo
-                  'cpf': null,  // fallback: ''
-                }
-              }
-            ]
-          }
+          'aluno_id': 'a-ze',
+          'campo_id': 'c-3',
+          'campos_estagio': {'id': 'c-3', 'nome': 'Hospital E'},
+          'turnos': {'tipo': 'tarde'},
+          'usuarios': {'nome': 'Zélia Souza', 'cpf': '999.999.999-99'},
         },
-        // Item completo 2: Carlos (para testar ordenação e deduplicação, caso Zélia apareça de novo em outro turno)
-        {
-          'turno_id': 't-2',
-          'turnos': {
-            'tipo': 'integral',
-            'campos_estagio': {'nome': 'Hospital E'},
-            'alocacoes_alunos': [
-              {
-                'aluno_id': 'a-carlos',
-                'usuarios': {
-                  'nome': 'Carlos Eduardo',
-                  'cpf': '333.333.333-33',
-                }
-              },
-              {
-                // Duplicado de a-ze -> o mapa sobrescreve com os dados mais recentes do turno
-                'aluno_id': 'a-ze',
-                'usuarios': {
-                  'nome': 'Zélia Souza',
-                  'cpf': '999.999.999-99',
-                }
-              }
-            ]
-          }
-        }
       ];
 
       _stubAwaitSelect(mockSelectBuilder, value: mockResponse);
@@ -188,25 +150,20 @@ void main() {
       final container = buildContainer();
       final alunos = await container.read(alunosDoProfessorProvider.future);
 
-      // Devemos ter 3 alunos únicos no resultado final:
-      // 'a-anonimo' -> nome fallback 'Aluno a-anonimo'
-      // 'a-carlos' -> 'Carlos Eduardo'
-      // 'a-ze' -> 'Zélia Souza'
-      expect(alunos.length, 3);
+      verifyNever(() => mockSupabase.from('professor_turmas'));
+      final selectCols = verify(() => mockQueryBuilder.select(captureAny())).captured.single as String;
+      expect(selectCols, isNot(contains('turmas(')));
 
-      // Verificando ordenação alfabética por nome
+      expect(alunos.length, 3);
       expect(alunos[0].alunoId, 'a-anonimo');
       expect(alunos[0].nome, 'Aluno a-anonimo');
       expect(alunos[0].cpf, '');
-
       expect(alunos[1].alunoId, 'a-carlos');
       expect(alunos[1].nome, 'Carlos Eduardo');
-      expect(alunos[1].cpf, '333.333.333-33');
-      expect(alunos[1].turnoTipo, 'integral');
       expect(alunos[1].campoNome, 'Hospital E');
-
       expect(alunos[2].alunoId, 'a-ze');
       expect(alunos[2].nome, 'Zélia Souza');
+      expect(alunos[2].turnoTipo, 'tarde');
     });
   });
 }

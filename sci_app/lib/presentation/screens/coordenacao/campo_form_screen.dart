@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/utils/location_service.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/campos_provider.dart';
 import '../../widgets/confirmation_bottom_sheet.dart';
@@ -76,6 +77,7 @@ class _CampoFormScreenState extends ConsumerState<CampoFormScreen> {
   double _raioMetros = 150.0;
   bool _ativo = true;
   bool _isLoading = false;
+  bool _obtendoLocalizacao = false;
 
   String? _professorSelecionadoId;
   String? _supervisorSelecionadoId;
@@ -469,6 +471,44 @@ class _CampoFormScreenState extends ConsumerState<CampoFormScreen> {
     );
   }
 
+  Future<void> _usarMinhaLocalizacao() async {
+    setState(() => _obtendoLocalizacao = true);
+    try {
+      final result = await LocationService().getCurrentPosition();
+      if (!mounted) return;
+      if (result.isAvailable && result.latitude != null && result.longitude != null) {
+        setState(() {
+          _latController.text = result.latitude!.toStringAsFixed(6);
+          _lngController.text = result.longitude!.toStringAsFixed(6);
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Localização atual preenchida com sucesso.'),
+            backgroundColor: Color(0xFF1B6B45),
+          ),
+        );
+      } else {
+        final msg = result.accuracy != null
+            ? 'Precisão de GPS insuficiente (${result.accuracy!.toStringAsFixed(0)} m). Tente novamente ou informe as coordenadas manualmente.'
+            : 'Não foi possível obter sua localização. Verifique se o GPS e a permissão de localização estão ativados.';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg), backgroundColor: Colors.red),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erro ao obter localização: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _obtendoLocalizacao = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
@@ -500,6 +540,23 @@ class _CampoFormScreenState extends ConsumerState<CampoFormScreen> {
 
             const Text('Localização Geográfica (GPS)', style: TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                icon: _obtendoLocalizacao
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.my_location),
+                label: Text(
+                  _obtendoLocalizacao ? 'Obtendo localização...' : 'Usar minha localização',
+                ),
+                onPressed: _obtendoLocalizacao ? null : _usarMinhaLocalizacao,
+              ),
+            ),
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(

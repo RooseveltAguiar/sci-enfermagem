@@ -30,8 +30,13 @@ class _UsuariosListaScreenState extends ConsumerState<UsuariosListaScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Gestão de Usuários'),
-          actions: const [
-            LogoutButton(),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.settings_outlined),
+              tooltip: 'Configurações',
+              onPressed: () => context.push('/coordenacao/configuracoes'),
+            ),
+            const LogoutButton(),
           ],
           bottom: PreferredSize(
             preferredSize: const Size.fromHeight(110),

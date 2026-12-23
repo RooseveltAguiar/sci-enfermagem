@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -200,29 +199,23 @@ class _LegislacaoFormScreenState extends ConsumerState<LegislacaoFormScreen> {
         finalArquivoTamanho = null;
         finalArquivoExtensao = null;
       } else if (_bytesArquivo != null) {
-        finalArquivoBase64 = base64Encode(_bytesArquivo!);
-
-        // Tentativa de envio ao Supabase Storage (se bucket existir)
-        try {
-          final supabase = ref.read(supabaseClientProvider);
-          final safeName = _nomeArquivo!.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-          final fileName = '${DateTime.now().millisecondsSinceEpoch}_$safeName';
-          final storagePath = 'legislacoes/$fileName';
-          await supabase.storage.from('documentos-legislacao').uploadBinary(
-            storagePath,
-            _bytesArquivo!,
-            fileOptions: FileOptions(
-              contentType: LegislacaoFileHelper.getMimeType(
-                  _extensaoArquivo, _nomeArquivo),
-              upsert: true,
-            ),
-          );
-          finalArquivoUrl = supabase.storage
-              .from('documentos-legislacao')
-              .getPublicUrl(storagePath);
-        } catch (_) {
-          // Fallback automático para base64 no banco
-        }
+        final supabase = ref.read(supabaseClientProvider);
+        final safeName = _nomeArquivo!.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+        final fileName = '${DateTime.now().millisecondsSinceEpoch}_$safeName';
+        final storagePath = 'legislacoes/$fileName';
+        await supabase.storage.from('documentos-legislacao').uploadBinary(
+          storagePath,
+          _bytesArquivo!,
+          fileOptions: FileOptions(
+            contentType: LegislacaoFileHelper.getMimeType(
+                _extensaoArquivo, _nomeArquivo),
+            upsert: true,
+          ),
+        );
+        finalArquivoUrl = supabase.storage
+            .from('documentos-legislacao')
+            .getPublicUrl(storagePath);
+        finalArquivoBase64 = null;
       }
 
       if (isEdicao) {

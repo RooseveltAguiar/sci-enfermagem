@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../providers/avaliacoes_provider.dart';
 import '../../../providers/campos_provider.dart';
+import '../../../providers/configuracoes_provider.dart';
 import '../../../providers/frequencia_provider.dart';
 import '../../../providers/relatorios_provider.dart';
 import '../../../providers/usuarios_provider.dart';
@@ -19,6 +20,10 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
     final avaliacoesAsync = ref.watch(avaliacoesProvider);
     final freqState = ref.watch(relatorioProvider('frequencia'));
     final pendentesRatificacaoAsync = ref.watch(pendentesRatificacaoProvider);
+    final limiarAsync = ref.watch(limiarFrequenciaProvider);
+    final limiar = limiarAsync.value ?? 75.0;
+    final limiarInt = limiar.round();
+    final usandoLimiarPadrao = limiarAsync.hasError;
 
     final abonosPendentesCount = pendentesRatificacaoAsync.maybeWhen(
       data: (list) => list.length,
@@ -40,22 +45,27 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
       orElse: () => '0',
     );
 
-    final agrupados = agruparFrequenciaPorUsuario(freqState.dados);
+    final agrupados = agruparFrequenciaPorUsuario(freqState.dados, limiar: limiar);
     final alunosEmRisco = agrupados
         .where((r) {
           final pct = extrairPercentualFrequencia(r);
-          return pct != null && pct < 75.0;
+          return pct != null && pct < limiar;
         })
         .toList();
 
-    final abaixo75Count = freqState.loading ? '...' : alunosEmRisco.length.toString();
+    final abaixoLimiarCount = freqState.loading ? '...' : alunosEmRisco.length.toString();
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Visão Geral da Coordenação'),
         elevation: 0,
-        actions: const [
-          LogoutButton(),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: 'Configurações',
+            onPressed: () => context.push('/coordenacao/configuracoes'),
+          ),
+          const LogoutButton(),
         ],
       ),
       body: SingleChildScrollView(
@@ -125,14 +135,16 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
                     ),
                     _buildKpiCard(
                       context,
-                      title: 'Abaixo de 75%',
-                      value: abaixo75Count,
-                      subtitle: 'Alunos em atenção',
+                      title: 'Abaixo de $limiarInt%',
+                      value: abaixoLimiarCount,
+                      subtitle: usandoLimiarPadrao
+                          ? 'Padrão ($limiarInt% — erro ao ler banco)'
+                          : 'Alunos em atenção',
                       icon: Icons.warning_amber_rounded,
                       color: const Color(0xFFDC2626), // Red 600
                       onTap: () => context.go(
                         '/coordenacao/home/frequencia?filtro=abaixo_75',
-                        extra: 'Frequência de Internos (< 75%)',
+                        extra: 'Frequência de Internos (< $limiarInt%)',
                       ),
                     ),
                   ],
@@ -211,7 +223,7 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
                     const Icon(Icons.shield_outlined, color: Colors.redAccent, size: 22),
                     const SizedBox(width: 8),
                     Text(
-                      'Alunos em Risco de Frequência (< 75%)',
+                      'Alunos em Risco de Frequência (< $limiarInt%)',
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.bold,
                         fontSize: 18,
@@ -222,7 +234,7 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
                 TextButton.icon(
                   onPressed: () => context.go(
                     '/coordenacao/home/frequencia?filtro=abaixo_75',
-                    extra: 'Frequência de Internos (< 75%)',
+                    extra: 'Frequência de Internos (< $limiarInt%)',
                   ),
                   icon: const Icon(Icons.arrow_forward, size: 16),
                   label: const Text('Ver relatório de frequência'),
@@ -241,9 +253,9 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: Colors.grey.withValues(alpha: 0.2)),
                 ),
-                child: const Text(
-                  'Nenhum aluno com frequência abaixo de 75% no período atual.',
-                  style: TextStyle(color: Colors.black54),
+                child: Text(
+                  'Nenhum aluno com frequência abaixo de $limiarInt% no período atual.',
+                  style: const TextStyle(color: Colors.black54),
                 ),
               )
             else
@@ -253,6 +265,7 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
                   child: _buildRiscoTile(
                     context,
                     aluno: aluno,
+                    limiarInt: limiarInt,
                   ),
                 );
               }),
@@ -428,6 +441,7 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
   Widget _buildRiscoTile(
     BuildContext context, {
     required Map<String, dynamic> aluno,
+    required int limiarInt,
   }) {
     final theme = Theme.of(context);
     final nome = (aluno['aluno_nome'] ?? 'Aluno').toString();
@@ -500,6 +514,7 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
         onTap: () => _exibirFichaAluno(
           context,
           aluno: aluno,
+          limiarInt: limiarInt,
         ),
       ),
     );
@@ -508,6 +523,7 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
   void _exibirFichaAluno(
     BuildContext context, {
     required Map<String, dynamic> aluno,
+    required int limiarInt,
   }) {
     final nome = (aluno['aluno_nome'] ?? 'Aluno').toString();
     final freq = aluno['percentual']?.toString() ?? '—';
@@ -559,7 +575,7 @@ class CoordenacaoHomeScreen extends ConsumerWidget {
                           border: Border.all(color: Colors.red.shade200),
                         ),
                         child: Text(
-                          'Atenção < 75%: $freq${resumoValidados.isNotEmpty ? ' ($resumoValidados)' : ''}',
+                          'Atenção < $limiarInt%: $freq${resumoValidados.isNotEmpty ? ' ($resumoValidados)' : ''}',
                           style: TextStyle(fontSize: 12, color: Colors.red.shade900, fontWeight: FontWeight.w600),
                         ),
                       ),

@@ -13,6 +13,8 @@ class UsuariosPorPerfilNotifier
     extends AutoDisposeFamilyAsyncNotifier<List<UsuarioModel>, String> {
   @override
   FutureOr<List<UsuarioModel>> build(String arg) async {
+    final supabase = ref.watch(supabaseClientProvider);
+    if (supabase.auth.currentUser == null) return const [];
     final repo = ref.read(usuariosRepositoryProvider);
     return repo.listarUsuariosPorPerfil(arg);
   }
@@ -20,6 +22,8 @@ class UsuariosPorPerfilNotifier
   Future<void> refresh() async {
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(() async {
+      final supabase = ref.read(supabaseClientProvider);
+      if (supabase.auth.currentUser == null) return const [];
       final repo = ref.read(usuariosRepositoryProvider);
       return repo.listarUsuariosPorPerfil(arg);
     });

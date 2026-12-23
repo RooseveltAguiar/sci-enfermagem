@@ -240,6 +240,10 @@ class NotificacoesNotifier extends StateNotifier<AsyncValue<List<Notificacao>>> 
 
   Future<void> loadNotificacoes() async {
     final meId = ref.read(currentUserIdProvider);
+    if (meId.isEmpty) {
+      state = const AsyncValue.data([]);
+      return;
+    }
     final locais = ref.read(notificacoesLocaisProvider);
     final lidasLocalSet = ref.read(notificacoesLidasIdsProvider);
 
@@ -819,9 +823,11 @@ class NotificacoesNotifier extends StateNotifier<AsyncValue<List<Notificacao>>> 
 }
 
 final notificacoesProvider = StateNotifierProvider<NotificacoesNotifier, AsyncValue<List<Notificacao>>>((ref) {
-  ref.watch(currentUserIdProvider);
+  final meId = ref.watch(currentUserIdProvider);
   final notifier = NotificacoesNotifier(ref);
-  notifier.loadNotificacoes();
+  if (meId.isNotEmpty) {
+    notifier.loadNotificacoes();
+  }
   return notifier;
 });
 

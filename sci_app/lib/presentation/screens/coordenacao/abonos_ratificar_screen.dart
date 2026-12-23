@@ -108,6 +108,17 @@ class AbonosRatificarScreen extends ConsumerWidget {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(anexo.justificativa, style: const TextStyle(fontSize: 13)),
+                                  if (!anexo.temDocumento) ...[
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'Abono sem documento anexado.',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontStyle: FontStyle.italic,
+                                        color: Colors.grey.shade700,
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             );
@@ -120,22 +131,12 @@ class AbonosRatificarScreen extends ConsumerWidget {
                           alignment: WrapAlignment.end,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            TextButton.icon(
-                              onPressed: () {
-                                final anexo = anexoAsync.value;
-                                if (anexo == null) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('Anexo não disponível para esta solicitação.'),
-                                    ),
-                                  );
-                                  return;
-                                }
-                                _mostrarAnexoModal(context, anexo);
-                              },
-                              icon: const Icon(Icons.file_present),
-                              label: const Text('Ver anexo'),
-                            ),
+                            if (anexoAsync.value?.temDocumento == true)
+                              TextButton.icon(
+                                onPressed: () => _mostrarAnexoModal(context, anexoAsync.value!),
+                                icon: const Icon(Icons.file_present),
+                                label: const Text('Ver anexo'),
+                              ),
                             OutlinedButton(
                               style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
                               onPressed: () => _showRecusarDialog(context, ref, frequencia.id),
@@ -204,10 +205,13 @@ class AbonosRatificarScreen extends ConsumerWidget {
   }
 
   void _mostrarAnexoModal(BuildContext context, AnexoAbonoInfo anexo) {
+    final nomeArquivo = anexo.nomeArquivo ?? 'Documento';
+    final signedUrl = anexo.signedUrl ?? '';
+    final mimeType = anexo.mimeType ?? '';
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(anexo.nomeArquivo),
+        title: Text(nomeArquivo),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -225,15 +229,15 @@ class AbonosRatificarScreen extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: SelectableText(
-                  anexo.signedUrl,
+                  signedUrl,
                   style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
                 ),
               ),
               const SizedBox(height: 16),
-              if (anexo.mimeType.contains('image'))
+              if (mimeType.contains('image') && signedUrl.isNotEmpty)
                 Center(
                   child: Image.network(
-                    anexo.signedUrl,
+                    signedUrl,
                     errorBuilder: (context, error, stackTrace) => const Text(
                       'Não foi possível carregar a pré-visualização da imagem.',
                     ),

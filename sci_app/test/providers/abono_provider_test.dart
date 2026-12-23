@@ -437,7 +437,7 @@ void main() {
       expect(anexo, isNull);
     });
 
-    test('retorna null quando abono existe mas não há documento', () async {
+    test('retorna justificativa com temDocumento=false quando abono existe mas não há documento', () async {
       final mockQueryBuilderAbonos = MockSupabaseQueryBuilder();
       final mockQueryBuilderDocs = MockSupabaseQueryBuilder();
       final mockSelectBuilderAbonos = MockPostgrestSelectBuilder();
@@ -468,7 +468,12 @@ void main() {
       final container = buildContainer();
       final anexo = await container
           .read(anexoAbonoProvider('freq-sem-doc').future);
-      expect(anexo, isNull);
+      expect(anexo, isNotNull);
+      expect(anexo!.abonoId, 'abono-123');
+      expect(anexo.justificativa, 'Doença');
+      expect(anexo.temDocumento, isFalse);
+      expect(anexo.nomeArquivo, isNull);
+      expect(anexo.signedUrl, isNull);
     });
 
     test('retorna AnexoAbonoInfo com signedUrl quando abono e documento existem', () async {

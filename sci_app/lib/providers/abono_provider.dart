@@ -84,24 +84,27 @@ final abonoProvider = StateNotifierProvider<AbonoNotifier, AsyncValue<void>>((re
 class AnexoAbonoInfo {
   final String abonoId;
   final String justificativa;
-  final String nomeArquivo;
-  final String caminhoReferencia;
-  final String mimeType;
-  final String signedUrl;
+  final String? nomeArquivo;
+  final String? caminhoReferencia;
+  final String? mimeType;
+  final String? signedUrl;
 
   AnexoAbonoInfo({
     required this.abonoId,
     required this.justificativa,
-    required this.nomeArquivo,
-    required this.caminhoReferencia,
-    required this.mimeType,
-    required this.signedUrl,
+    this.nomeArquivo,
+    this.caminhoReferencia,
+    this.mimeType,
+    this.signedUrl,
   });
+
+  bool get temDocumento =>
+      caminhoReferencia != null && signedUrl != null && nomeArquivo != null;
 }
 
 final anexoAbonoProvider = FutureProvider.family<AnexoAbonoInfo?, String>((ref, frequenciaId) async {
   final supabase = ref.read(supabaseClientProvider);
-  
+
   final abonoResponse = await supabase
       .from('abonos')
       .select('id, justificativa')
@@ -121,7 +124,12 @@ final anexoAbonoProvider = FutureProvider.family<AnexoAbonoInfo?, String>((ref, 
       .limit(1);
 
   final List docList = docResponse as List;
-  if (docList.isEmpty) return null;
+  if (docList.isEmpty) {
+    return AnexoAbonoInfo(
+      abonoId: abonoId,
+      justificativa: justificativa,
+    );
+  }
   final doc = docList.first;
   final String caminho = doc['caminho_referencia'];
   final String nomeArquivo = doc['nome_arquivo'];

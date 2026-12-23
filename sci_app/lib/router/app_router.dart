@@ -531,7 +531,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
                     path: 'frequencia',
                     builder: (context, state) => RelatorioScreen(
                       tipo: 'frequencia',
-                      titulo: state.extra as String? ?? 'Frequência de Internos (< 75%)',
+                      titulo: state.extra as String? ?? 'Frequência de Internos em Risco',
                       filtroInicial: state.uri.queryParameters['filtro'] ?? 'abaixo_75',
                       voltarParaHome: true,
                     ),

@@ -20,6 +20,60 @@ final gerenciamentoAtividadesProvider =
 class AtividadesPadraoScreen extends ConsumerWidget {
   const AtividadesPadraoScreen({super.key});
 
+  Future<void> _confirmarAlternarAtivo(
+    BuildContext context,
+    WidgetRef ref, {
+    required String id,
+    required String nome,
+    required bool ativoAtual,
+  }) async {
+    final acao = ativoAtual ? 'desativar' : 'ativar';
+    final confirmou = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirmar'),
+        content: Text('Deseja $acao a atividade "$nome"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Confirmar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmou != true) return;
+
+    try {
+      final supabase = ref.read(supabaseClientProvider);
+      final userId = supabase.auth.currentUser?.id;
+      if (userId == null || userId.isEmpty) {
+        throw Exception('Sua sessão expirou. Entre novamente.');
+      }
+      await supabase.from('lista_atividades_padrao').update({
+        'ativo': !ativoAtual,
+        'updated_by': userId,
+      }).eq('id', id);
+
+      ref.invalidate(gerenciamentoAtividadesProvider);
+      ref.invalidate(atividadesPadraoProvider);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Erro ao $acao atividade: ${e.toString().replaceAll('Exception: ', '')}',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final listaAsync = ref.watch(gerenciamentoAtividadesProvider);
@@ -68,79 +122,39 @@ class AtividadesPadraoScreen extends ConsumerWidget {
               final descricao = item['descricao']?.toString();
               final id = item['id'].toString();
 
-              return Dismissible(
-                key: Key(id),
-                background: Container(
-                  color: ativo ? Colors.red : Colors.green,
-                  alignment: Alignment.centerRight,
-                  padding: const EdgeInsets.only(right: 16),
-                  child: Icon(
-                    ativo ? Icons.visibility_off : Icons.visibility,
-                    color: Colors.white,
+              return ListTile(
+                title: Text(
+                  nome,
+                  style: TextStyle(
+                    decoration: ativo ? null : TextDecoration.lineThrough,
                   ),
                 ),
-                direction: DismissDirection.endToStart,
-                confirmDismiss: (dir) async {
-                  final acao = ativo ? 'desativar' : 'ativar';
-                  final confirmou = await showDialog<bool>(
-                    context: context,
-                    builder: (ctx) => AlertDialog(
-                      title: const Text('Confirmar'),
-                      content: Text('Deseja $acao a atividade "$nome"?'),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(ctx, false),
-                          child: const Text('Cancelar'),
-                        ),
-                        FilledButton(
-                          onPressed: () => Navigator.pop(ctx, true),
-                          child: const Text('Confirmar'),
-                        ),
-                      ],
+                subtitle: (descricao != null && descricao.trim().isNotEmpty)
+                    ? Text(descricao)
+                    : null,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      ativo ? 'Ativa' : 'Inativa',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: ativo ? Colors.green.shade700 : Colors.grey.shade600,
+                      ),
                     ),
-                  );
-                  if (confirmou != true) return false;
-
-                  try {
-                    final supabase = ref.read(supabaseClientProvider);
-                    final userId = supabase.auth.currentUser?.id;
-                    if (userId == null || userId.isEmpty) {
-                      throw Exception('Sua sessão expirou. Entre novamente.');
-                    }
-                    await supabase.from('lista_atividades_padrao').update({
-                      'ativo': !ativo,
-                      'updated_by': userId,
-                    }).eq('id', id);
-
-                    ref.invalidate(gerenciamentoAtividadesProvider);
-                    ref.invalidate(atividadesPadraoProvider);
-                  } catch (e) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Erro ao $acao atividade: ${e.toString().replaceAll('Exception: ', '')}',
-                          ),
-                          backgroundColor: Colors.red,
-                        ),
-                      );
-                    }
-                  }
-                  return false;
-                },
-                child: ListTile(
-                  title: Text(
-                    nome,
-                    style: TextStyle(
-                      decoration: ativo ? null : TextDecoration.lineThrough,
+                    const SizedBox(width: 8),
+                    Switch(
+                      value: ativo,
+                      onChanged: (_) => _confirmarAlternarAtivo(
+                        context,
+                        ref,
+                        id: id,
+                        nome: nome,
+                        ativoAtual: ativo,
+                      ),
                     ),
-                  ),
-                  subtitle: (descricao != null && descricao.trim().isNotEmpty)
-                      ? Text(descricao)
-                      : null,
-                  trailing: ativo
-                      ? const Icon(Icons.check_circle, color: Colors.green)
-                      : const Icon(Icons.cancel, color: Colors.grey),
+                  ],
                 ),
               );
             },
