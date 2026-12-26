@@ -1224,6 +1224,8 @@ class _RegistrarPresencaScreenState extends ConsumerState<RegistrarPresencaScree
               msgAmigavel = 'Você está fora do perímetro do campo de estágio para registrar a saída.';
             } else if (errStr.contains('chk_saida_apos_entrada')) {
               msgAmigavel = 'Horário de saída inválido: O horário de saída deve ser posterior ao horário de entrada registrado.';
+            } else if (errStr.toLowerCase().contains('o prazo para o check-out desta presença terminou')) {
+              msgAmigavel = 'O prazo para registrar a saída desta presença terminou. Procure o professor do campo.';
             }
 
             if (context.mounted) {

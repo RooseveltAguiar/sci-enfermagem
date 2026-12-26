@@ -1,11 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../data/models/usuario_model.dart';
 import '../../../data/repositories/usuarios_repository.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/campos_provider.dart';
 import '../../widgets/logout_button.dart';
+
+class _TurnoComHorarioOpcao {
+  final String id;
+  final String tipo;
+  final String rotulo;
+
+  const _TurnoComHorarioOpcao({
+    required this.id,
+    required this.tipo,
+    required this.rotulo,
+  });
+}
 
 class CampoDetalhesScreen extends ConsumerStatefulWidget {
   final String campoId;
@@ -46,8 +59,6 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
         return 'Tarde';
       case 'noite':
         return 'Noite';
-      case 'integral':
-        return 'Integral';
       case 'plantao_12h':
         return 'Plantão 12h';
       default:
@@ -55,6 +66,75 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
             ? '${tipo[0].toUpperCase()}${tipo.substring(1)}'
             : 'Manhã';
     }
+  }
+
+  String _formatarHoraCurta(String raw) {
+    final s = raw.trim();
+    if (s.length >= 5) return s.substring(0, 5);
+    return s;
+  }
+
+  String _formatarDiasSemana(List<int> dias) {
+    const ordemSemana = [1, 2, 3, 4, 5, 6, 0];
+    const nomes = {
+      0: 'dom',
+      1: 'seg',
+      2: 'ter',
+      3: 'qua',
+      4: 'qui',
+      5: 'sex',
+      6: 'sáb',
+    };
+    final unicos = dias.toSet();
+    final ordenados = ordemSemana.where(unicos.contains).toList();
+    if (ordenados.isEmpty) return '';
+
+    final posicoes = ordenados.map((d) => ordemSemana.indexOf(d)).toList();
+    bool ehContiguo = posicoes.length >= 3;
+    for (int i = 1; i < posicoes.length; i++) {
+      if (posicoes[i] != posicoes[i - 1] + 1) {
+        ehContiguo = false;
+        break;
+      }
+    }
+    if (ehContiguo) {
+      return '${nomes[ordenados.first]} a ${nomes[ordenados.last]}';
+    }
+    return ordenados.map((d) => nomes[d] ?? '').where((s) => s.isNotEmpty).join(', ');
+  }
+
+  String _montarRotuloTurno(String tipo, List<Map<String, dynamic>> horarios) {
+    final nome = _formatarTurnoNome(tipo);
+    final dias = <int>[];
+    final pares = <String>{};
+    String primeiroInicio = '';
+    String primeiroFim = '';
+
+    for (final h in horarios) {
+      final diaRaw = h['dia_semana'];
+      final dia = diaRaw is num ? diaRaw.toInt() : int.tryParse(diaRaw?.toString() ?? '');
+      if (dia != null && dia >= 0 && dia <= 6) {
+        dias.add(dia);
+      }
+      final ini = _formatarHoraCurta((h['hora_inicio'] ?? '').toString());
+      final fim = _formatarHoraCurta((h['hora_fim'] ?? '').toString());
+      if (ini.isNotEmpty || fim.isNotEmpty) {
+        final par = '$ini–$fim';
+        pares.add(par);
+        if (primeiroInicio.isEmpty) {
+          primeiroInicio = ini;
+          primeiroFim = fim;
+        }
+      }
+    }
+
+    final diasTxt = _formatarDiasSemana(dias);
+    final horarioTxt = pares.length == 1
+        ? '$primeiroInicio–$primeiroFim'
+        : 'horários variam por dia';
+
+    if (diasTxt.isEmpty) return '$nome · $horarioTxt';
+    return '$nome · $diasTxt · $horarioTxt';
   }
 
   int? _calcularDiasRestantes(dynamic dataFim) {
@@ -167,7 +247,7 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
   Future<void> _salvarAlocacao({
     required String alunoId,
     required String alunoNome,
-    required String turnoTipo,
+    required String turnoId,
     required DateTime dataInicio,
     DateTime? dataFim,
   }) async {
@@ -177,52 +257,27 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
       throw Exception('Sua sessão expirou. Entre novamente.');
     }
 
-    // 1. Obter ou criar turno no campo
-    String turnoId;
-    try {
-      final turnosExistentes = await supabase
-          .from('turnos')
-          .select('id, tipo')
-          .eq('campo_id', widget.campoId)
-          .eq('tipo', turnoTipo)
-          .isFilter('deleted_at', null)
-          .limit(1);
-
-      if ((turnosExistentes as List).isNotEmpty) {
-        turnoId = turnosExistentes.first['id'].toString();
-      } else {
-        final novoTurno = await supabase
-            .from('turnos')
-            .insert({
-              'campo_id': widget.campoId,
-              'tipo': turnoTipo,
-              'ativo': true,
-              'created_by': coordId,
-            })
-            .select('id')
-            .single();
-        turnoId = novoTurno['id'].toString();
-      }
-    } catch (e) {
-      throw Exception('Não foi possível obter ou criar o turno para este campo: $e');
-    }
-
     if (turnoId.isEmpty) {
-      throw Exception('Não foi possível obter ou criar o turno para este campo.');
+      throw Exception('Selecione um turno com horários cadastrados.');
     }
 
     final dataInicioStr = DateFormat('yyyy-MM-dd').format(dataInicio);
     final dataFimStr = dataFim != null ? DateFormat('yyyy-MM-dd').format(dataFim) : null;
 
-    // 2. Insere na tabela oficial alocacoes_alunos (fonte única)
-    await supabase.from('alocacoes_alunos').insert({
-      'aluno_id': alunoId,
-      'campo_id': widget.campoId,
-      'turno_id': turnoId,
-      'data_inicio': dataInicioStr,
-      'data_fim': ?dataFimStr,
-      'created_by': coordId,
-    });
+    // Insere na tabela oficial alocacoes_alunos (fonte única)
+    try {
+      await supabase.from('alocacoes_alunos').insert({
+        'aluno_id': alunoId,
+        'campo_id': widget.campoId,
+        'turno_id': turnoId,
+        'data_inicio': dataInicioStr,
+        'data_fim': ?dataFimStr,
+        'created_by': coordId,
+      });
+    } on PostgrestException catch (e) {
+      final cleaned = e.message.replaceFirst(RegExp(r'^SCI:\s*'), '').trim();
+      throw Exception(cleaned.isNotEmpty ? cleaned : e.message);
+    }
 
     if (mounted) {
       ref.invalidate(resumoCamposCoordProvider);
@@ -308,15 +363,44 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
   Future<void> _abrirModalAlocarAluno() async {
     final scaffoldMessenger = ScaffoldMessenger.of(context);
     List<UsuarioModel> alunos;
+    List<_TurnoComHorarioOpcao> turnosDisponiveis = [];
     try {
       final supabase = ref.read(supabaseClientProvider);
       final repo = UsuariosRepository(supabase);
       alunos = await repo.listarUsuariosPorPerfil('aluno');
+
+      final turnosRaw = await supabase
+          .from('turnos')
+          .select('id, tipo, turnos_horarios(dia_semana, hora_inicio, hora_fim)')
+          .eq('campo_id', widget.campoId)
+          .eq('ativo', true)
+          .isFilter('deleted_at', null)
+          .isFilter('turnos_horarios.deleted_at', null);
+
+      for (final raw in (turnosRaw as List)) {
+        final tMap = Map<String, dynamic>.from(raw as Map);
+        final tId = (tMap['id'] ?? '').toString();
+        final tTipo = (tMap['tipo'] ?? '').toString();
+        final horariosRaw = tMap['turnos_horarios'] as List? ?? const [];
+        final horariosVigentes = horariosRaw
+            .map((h) => Map<String, dynamic>.from(h as Map))
+            .where((h) => h['deleted_at'] == null)
+            .toList();
+        if (tId.isNotEmpty && horariosVigentes.isNotEmpty) {
+          turnosDisponiveis.add(
+            _TurnoComHorarioOpcao(
+              id: tId,
+              tipo: tTipo,
+              rotulo: _montarRotuloTurno(tTipo, horariosVigentes),
+            ),
+          );
+        }
+      }
     } catch (e) {
       if (!mounted) return;
       scaffoldMessenger.showSnackBar(
         SnackBar(
-          content: Text('Erro ao carregar alunos: $e'),
+          content: Text('Erro ao carregar alunos ou turnos: $e'),
           backgroundColor: Colors.red,
         ),
       );
@@ -333,7 +417,8 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
     }
 
     String? alunoSelecionadoId = alunos.first.id;
-    String turnoSelecionado = 'manha';
+    String? turnoSelecionadoId =
+        turnosDisponiveis.isNotEmpty ? turnosDisponiveis.first.id : null;
     DateTime dataInicio = DateTime.now();
     DateTime? dataFim;
     bool definindoDataFim = false;
@@ -418,25 +503,48 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
                       style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                     ),
                     const SizedBox(height: 6),
-                    DropdownButtonFormField<String>(
-                      initialValue: turnoSelecionado,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        border: OutlineInputBorder(),
-                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    if (turnosDisponiveis.isEmpty)
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.amber.shade300),
+                        ),
+                        child: Text(
+                          'Este campo não tem turno com dias e horários. Edite o campo e cadastre os turnos antes de alocar.',
+                          style: TextStyle(
+                            color: Colors.amber.shade900,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      )
+                    else
+                      DropdownButtonFormField<String>(
+                        initialValue: turnoSelecionadoId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          border: OutlineInputBorder(),
+                          contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        ),
+                        items: turnosDisponiveis
+                            .map(
+                              (t) => DropdownMenuItem<String>(
+                                value: t.id,
+                                child: Text(
+                                  t.rotulo,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (val) {
+                          if (val != null) {
+                            setDialogState(() => turnoSelecionadoId = val);
+                          }
+                        },
                       ),
-                      items: const [
-                        DropdownMenuItem(value: 'manha', child: Text('Manhã (07:00 às 13:00)')),
-                        DropdownMenuItem(value: 'tarde', child: Text('Tarde (13:00 às 19:00)')),
-                        DropdownMenuItem(value: 'noite', child: Text('Noite (19:00 às 23:00)')),
-                        DropdownMenuItem(value: 'integral', child: Text('Integral (07:00 às 19:00)')),
-                      ],
-                      onChanged: (val) {
-                        if (val != null) {
-                          setDialogState(() => turnoSelecionado = val);
-                        }
-                      },
-                    ),
 
                     const SizedBox(height: 16),
 
@@ -532,7 +640,7 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
                       )
                     : const Icon(Icons.check, size: 18),
                 label: Text(salvando ? 'Alocando...' : 'Confirmar Alocação'),
-                onPressed: salvando || alunoSelecionadoId == null
+                onPressed: salvando || alunoSelecionadoId == null || turnoSelecionadoId == null
                     ? null
                     : () async {
                         setDialogState(() => salvando = true);
@@ -541,7 +649,7 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
                           await _salvarAlocacao(
                             alunoId: alunoEscolhido.id,
                             alunoNome: alunoEscolhido.nome,
-                            turnoTipo: turnoSelecionado,
+                            turnoId: turnoSelecionadoId!,
                             dataInicio: dataInicio,
                             dataFim: definindoDataFim ? dataFim : null,
                           );
@@ -558,9 +666,17 @@ class _CampoDetalhesScreenState extends ConsumerState<CampoDetalhesScreen> {
                           }
                         } catch (e) {
                           setDialogState(() => salvando = false);
+                          final msg = e
+                              .toString()
+                              .replaceFirst(RegExp(r'^Exception:\s*'), '')
+                              .replaceFirst(RegExp(r'^SCI:\s*'), '')
+                              .trim();
                           if (mounted) {
                             scaffoldMessenger.showSnackBar(
-                              SnackBar(content: Text('Erro ao alocar aluno: $e')),
+                              SnackBar(
+                                content: Text('Erro ao alocar aluno: $msg'),
+                                backgroundColor: Colors.red,
+                              ),
                             );
                           }
                         }

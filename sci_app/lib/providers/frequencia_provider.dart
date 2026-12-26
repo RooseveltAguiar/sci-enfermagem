@@ -330,6 +330,48 @@ class FrequenciaNotifier extends StateNotifier<AsyncValue<List<Frequencia>>> {
   }
 }
 
+EstadoJornadaHoje _montarEstadoJornada(
+  Map<String, dynamic> response, {
+  bool forcarEmCampo = false,
+}) {
+  final freq = Frequencia.fromJson(response);
+  final hasCheckout = !forcarEmCampo &&
+      (freq.latSaida != null ||
+          freq.timestampSaidaCliente != null ||
+          freq.timestampSaidaServidor != null);
+
+  DateTime? horaEntrada;
+  if (freq.timestampEntradaCliente != null) {
+    horaEntrada = DateTime.tryParse(freq.timestampEntradaCliente!)?.toLocal();
+  }
+
+  DateTime? horaSaida;
+  if (freq.timestampSaidaCliente != null) {
+    horaSaida = DateTime.tryParse(freq.timestampSaidaCliente!)?.toLocal();
+  }
+
+  final now = DateTime.now();
+  double horasEmCampo = 0.0;
+  if (hasCheckout && horaEntrada != null && horaSaida != null) {
+    horasEmCampo =
+        (horaSaida.difference(horaEntrada).inMinutes / 60.0).clamp(0.0, 24.0);
+  } else if (horaEntrada != null) {
+    horasEmCampo =
+        (now.difference(horaEntrada).inMinutes / 60.0).clamp(0.0, 24.0);
+  }
+  if (freq.horasTrabalhadas != null && freq.horasTrabalhadas! > 0) {
+    horasEmCampo = freq.horasTrabalhadas!;
+  }
+
+  return EstadoJornadaHoje(
+    status: hasCheckout ? StatusJornada.finalizado : StatusJornada.emCampo,
+    frequenciaAtual: freq,
+    horaEntrada: horaEntrada,
+    horaSaida: horaSaida,
+    horasEmCampo: horasEmCampo,
+  );
+}
+
 final frequenciaHojeProvider = FutureProvider.autoDispose<EstadoJornadaHoje>((ref) async {
   final supabase = ref.read(supabaseClientProvider);
   final userId = supabase.auth.currentUser?.id;
@@ -338,12 +380,36 @@ final frequenciaHojeProvider = FutureProvider.autoDispose<EstadoJornadaHoje>((re
     return const EstadoJornadaHoje(status: StatusJornada.semCheckin);
   }
 
+  const selectFrequencia =
+      '*, usuarios!frequencias_aluno_id_fkey(nome), alocacoes_alunos(campos_estagio(nome)), turnos(tipo)';
   final hojeStr = DateTime.now().toIso8601String().split('T').first;
+
+  Future<EstadoJornadaHoje?> buscarJornadaAbertaViaRpc({String? ignorarId}) async {
+    try {
+      final rpcRes = await supabase.rpc('fn_jornada_aberta_aluno');
+      final openId = rpcRes?.toString().trim() ?? '';
+      if (openId.isEmpty || openId == ignorarId) return null;
+
+      final row = await supabase
+          .from('frequencias')
+          .select(selectFrequencia)
+          .eq('id', openId)
+          .maybeSingle();
+      if (row == null) return null;
+
+      return _montarEstadoJornada(
+        Map<String, dynamic>.from(row),
+        forcarEmCampo: true,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 
   try {
     final rows = await supabase
         .from('frequencias')
-        .select('*, usuarios!frequencias_aluno_id_fkey(nome), alocacoes_alunos(campos_estagio(nome)), turnos(tipo)')
+        .select(selectFrequencia)
         .eq('aluno_id', userId)
         .eq('data_registro', hojeStr)
         .isFilter('deleted_at', null)
@@ -352,51 +418,19 @@ final frequenciaHojeProvider = FutureProvider.autoDispose<EstadoJornadaHoje>((re
 
     final list = rows as List;
     if (list.isEmpty) {
-      return const EstadoJornadaHoje(status: StatusJornada.semCheckin);
+      return await buscarJornadaAbertaViaRpc() ??
+          const EstadoJornadaHoje(status: StatusJornada.semCheckin);
     }
 
-    final response = Map<String, dynamic>.from(list.first as Map);
-    final freq = Frequencia.fromJson(response);
-    final hasCheckout = freq.latSaida != null || freq.timestampSaidaCliente != null;
-
-    DateTime? horaEntrada;
-    if (freq.timestampEntradaCliente != null) {
-      horaEntrada = DateTime.tryParse(freq.timestampEntradaCliente!)?.toLocal();
-    }
-
-    DateTime? horaSaida;
-    if (freq.timestampSaidaCliente != null) {
-      horaSaida = DateTime.tryParse(freq.timestampSaidaCliente!)?.toLocal();
-    }
-
-    final now = DateTime.now();
-    double horasEmCampo = 0.0;
-    if (hasCheckout && horaEntrada != null && horaSaida != null) {
-      horasEmCampo = (horaSaida.difference(horaEntrada).inMinutes / 60.0).clamp(0.0, 24.0);
-    } else if (horaEntrada != null) {
-      horasEmCampo = (now.difference(horaEntrada).inMinutes / 60.0).clamp(0.0, 24.0);
-    }
-    if (freq.horasTrabalhadas != null && freq.horasTrabalhadas! > 0) {
-      horasEmCampo = freq.horasTrabalhadas!;
-    }
-
-    if (hasCheckout) {
-      return EstadoJornadaHoje(
-        status: StatusJornada.finalizado,
-        frequenciaAtual: freq,
-        horaEntrada: horaEntrada,
-        horaSaida: horaSaida,
-        horasEmCampo: horasEmCampo,
+    final estadoHoje =
+        _montarEstadoJornada(Map<String, dynamic>.from(list.first as Map));
+    if (estadoHoje.status == StatusJornada.finalizado) {
+      final abertaAnterior = await buscarJornadaAbertaViaRpc(
+        ignorarId: estadoHoje.frequenciaAtual?.id,
       );
-    } else {
-      return EstadoJornadaHoje(
-        status: StatusJornada.emCampo,
-        frequenciaAtual: freq,
-        horaEntrada: horaEntrada,
-        horaSaida: horaSaida,
-        horasEmCampo: horasEmCampo,
-      );
+      if (abertaAnterior != null) return abertaAnterior;
     }
+    return estadoHoje;
   } catch (_) {
     return const EstadoJornadaHoje(status: StatusJornada.semCheckin);
   }

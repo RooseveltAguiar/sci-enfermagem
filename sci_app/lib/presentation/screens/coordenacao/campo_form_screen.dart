@@ -85,6 +85,7 @@ class _CampoFormScreenState extends ConsumerState<CampoFormScreen> {
   List<ProfissionalOpcao> _supervisoresDisponiveis = [];
 
   final List<TurnoModel> _turnos = [];
+  final Set<String> _turnosOriginaisIds = {};
 
   @override
   void initState() {
@@ -150,24 +151,32 @@ class _CampoFormScreenState extends ConsumerState<CampoFormScreen> {
           : (sups.isNotEmpty ? sups.first.id : null);
 
       // Carrega turnos reais lendo a coluna 'tipo' (enum manha/tarde/noite)
+      _turnosOriginaisIds.clear();
       final turnosRes = await supabase
           .from('turnos')
           .select('*, turnos_horarios(*)')
-          .eq('campo_id', widget.campoId!);
+          .eq('campo_id', widget.campoId!)
+          .isFilter('deleted_at', null)
+          .isFilter('turnos_horarios.deleted_at', null);
 
       if (turnosRes.isNotEmpty) {
         _turnos.clear();
         for (final tRow in turnosRes as List) {
           final tId = tRow['id']?.toString();
+          if (tId != null && tId.isNotEmpty) {
+            _turnosOriginaisIds.add(tId);
+          }
           final tTipo = tRow['tipo']?.toString() ?? tRow['nome']?.toString() ?? 'manha';
 
           final padrao = TurnoModel.criarPadrao(tTipo, id: tId);
 
-          final horariosRes = tRow['turnos_horarios'] as List?;
+          final horariosRes = (tRow['turnos_horarios'] as List?)
+              ?.where((h) => h is Map && h['deleted_at'] == null)
+              .toList();
+          for (final h in padrao.horarios) {
+            h.ativo = false;
+          }
           if (horariosRes != null && horariosRes.isNotEmpty) {
-            for (final h in padrao.horarios) {
-              h.ativo = false;
-            }
             for (final hRow in horariosRes) {
               final diaNumRaw = (hRow['dia_semana'] as num?)?.toInt();
               final diaNum = diaNumRaw == 0 ? 7 : diaNumRaw;
@@ -316,6 +325,45 @@ class _CampoFormScreenState extends ConsumerState<CampoFormScreen> {
               : 'Endereço não informado';
 
           String campoIdFinal = widget.campoId ?? '';
+          final turnosAtuaisIds = _turnos
+              .map((t) => t.id)
+              .whereType<String>()
+              .where((id) => id.isNotEmpty)
+              .toSet();
+          final turnosRemovidosIds =
+              _turnosOriginaisIds.difference(turnosAtuaisIds);
+
+          if (widget.modo == 'editar' && turnosRemovidosIds.isNotEmpty) {
+            final agoraFortaleza =
+                DateTime.now().toUtc().subtract(const Duration(hours: 3));
+            final hojeStr = '${agoraFortaleza.year.toString().padLeft(4, '0')}-'
+                '${agoraFortaleza.month.toString().padLeft(2, '0')}-'
+                '${agoraFortaleza.day.toString().padLeft(2, '0')}';
+
+            for (final turnoRemovidoId in turnosRemovidosIds) {
+              final alocVigentes = await supabase
+                  .from('alocacoes_alunos')
+                  .select('id')
+                  .eq('turno_id', turnoRemovidoId)
+                  .isFilter('deleted_at', null)
+                  .or('data_fim.is.null,data_fim.gte.$hojeStr')
+                  .limit(1);
+
+              if ((alocVigentes as List).isNotEmpty) {
+                if (mounted) {
+                  messenger.showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Este turno tem alunos alocados. Desaloque ou realoque os alunos antes de remover o turno.',
+                      ),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                }
+                return;
+              }
+            }
+          }
 
           // Salva campos_estagio incluindo created_by / updated_by obrigatórios
           if (widget.modo == 'editar' && widget.campoId != null) {
@@ -341,6 +389,26 @@ class _CampoFormScreenState extends ConsumerState<CampoFormScreen> {
             campoIdFinal = insertRes['id'].toString();
           }
 
+          // Soft-delete de turnos removidos (sem alunos alocados vigentes)
+          if (widget.modo == 'editar' && turnosRemovidosIds.isNotEmpty) {
+            final nowUtcIso = DateTime.now().toUtc().toIso8601String();
+            for (final turnoRemovidoId in turnosRemovidosIds) {
+              await supabase
+                  .from('turnos_horarios')
+                  .update({
+                    'deleted_at': nowUtcIso,
+                    'updated_by': currentUserId,
+                  })
+                  .eq('turno_id', turnoRemovidoId)
+                  .isFilter('deleted_at', null);
+
+              await supabase.from('turnos').update({
+                'deleted_at': nowUtcIso,
+                'updated_by': currentUserId,
+              }).eq('id', turnoRemovidoId);
+            }
+          }
+
           // Persiste turnos e horários por dia da semana (0 = Domingo, 1..6 = Seg..Sáb)
           for (final t in _turnos) {
             final turnoPayload = <String, dynamic>{
@@ -362,15 +430,15 @@ class _CampoFormScreenState extends ConsumerState<CampoFormScreen> {
               final atravessaMeiaNoite =
                   (h.horaFim.hour * 60 + h.horaFim.minute) <= (h.horaInicio.hour * 60 + h.horaInicio.minute);
 
-              if (h.ativo) {
-                final existente = await supabase
-                    .from('turnos_horarios')
-                    .select('id')
-                    .eq('turno_id', turnoIdSalvo)
-                    .eq('dia_semana', diaSemanaDb)
-                    .isFilter('deleted_at', null)
-                    .maybeSingle();
+              final existente = await supabase
+                  .from('turnos_horarios')
+                  .select('id')
+                  .eq('turno_id', turnoIdSalvo)
+                  .eq('dia_semana', diaSemanaDb)
+                  .isFilter('deleted_at', null)
+                  .maybeSingle();
 
+              if (h.ativo) {
                 if (existente != null) {
                   await supabase.from('turnos_horarios').update({
                     'hora_inicio': _formatTimeOfDay(h.horaInicio),
@@ -388,6 +456,11 @@ class _CampoFormScreenState extends ConsumerState<CampoFormScreen> {
                     'created_by': currentUserId,
                   });
                 }
+              } else if (existente != null) {
+                await supabase.from('turnos_horarios').update({
+                  'deleted_at': DateTime.now().toUtc().toIso8601String(),
+                  'updated_by': currentUserId,
+                }).eq('id', existente['id']);
               }
             }
           }

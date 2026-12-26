@@ -9,6 +9,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 class MockSupabaseClient extends Mock implements SupabaseClient {}
 class MockSupabaseQueryBuilder extends Mock implements SupabaseQueryBuilder {}
+class MockGoTrueClient extends Mock implements GoTrueClient {}
+class MockUser extends Mock implements User {}
 
 class FakeFilterBuilder extends Fake
     implements PostgrestFilterBuilder<List<Map<String, dynamic>>> {
@@ -83,14 +85,38 @@ class FakeMaybeSingleTransformBuilder extends Fake
 MockSupabaseClient _buildMockSupabase({
   List<Map<String, dynamic>> alunosCadastrados = const [],
   List<Map<String, dynamic>> alocacoes = const [],
+  List<Map<String, dynamic>>? turnos,
+  List<Map<String, dynamic>>? insertedAlocacoes,
 }) {
   final mockSupabase = MockSupabaseClient();
+  final mockAuth = MockGoTrueClient();
+  final mockUser = MockUser();
   final camposBuilder = MockSupabaseQueryBuilder();
   final profBuilder = MockSupabaseQueryBuilder();
   final supBuilder = MockSupabaseQueryBuilder();
   final freqBuilder = MockSupabaseQueryBuilder();
   final alocBuilder = MockSupabaseQueryBuilder();
+  final turnosBuilder = MockSupabaseQueryBuilder();
   final usuariosBuilder = MockSupabaseQueryBuilder();
+
+  when(() => mockUser.id).thenReturn('coord-1');
+  when(() => mockAuth.currentUser).thenReturn(mockUser);
+  when(() => mockSupabase.auth).thenReturn(mockAuth);
+
+  final turnosData = turnos ??
+      [
+        {
+          'id': 'turno-manha-1',
+          'tipo': 'manha',
+          'turnos_horarios': [
+            {
+              'dia_semana': 1,
+              'hora_inicio': '07:00:00',
+              'hora_fim': '13:00:00',
+            },
+          ],
+        },
+      ];
 
   when(() => mockSupabase.from('campos_estagio')).thenAnswer((_) => camposBuilder);
   when(() => camposBuilder.select()).thenAnswer(
@@ -112,9 +138,20 @@ MockSupabaseClient _buildMockSupabase({
   when(() => mockSupabase.from('vw_percentual_frequencia')).thenAnswer((_) => freqBuilder);
   when(() => freqBuilder.select(any())).thenAnswer((_) => FakeFilterBuilder());
 
+  when(() => mockSupabase.from('turnos')).thenAnswer((_) => turnosBuilder);
+  when(() => turnosBuilder.select(any()))
+      .thenAnswer((_) => FakeFilterBuilder(listValue: turnosData));
+
   when(() => mockSupabase.from('alocacoes_alunos')).thenAnswer((_) => alocBuilder);
   when(() => alocBuilder.select(any()))
       .thenAnswer((_) => FakeFilterBuilder(listValue: alocacoes));
+  when(() => alocBuilder.insert(any())).thenAnswer((invocation) {
+    final payload = Map<String, dynamic>.from(
+      invocation.positionalArguments.first as Map,
+    );
+    insertedAlocacoes?.add(payload);
+    return FakeFilterBuilder(listValue: [payload]);
+  });
 
   when(() => mockSupabase.from('usuarios')).thenAnswer((_) => usuariosBuilder);
   when(() => usuariosBuilder.select()).thenAnswer(
@@ -259,5 +296,126 @@ void main() {
     expect(find.textContaining('Noite'), findsOneWidget);
     expect(find.text('Alunos Alocados (1)'), findsOneWidget);
     expect(find.text('1 alunos, 2 alocações'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Diálogo de alocação lista só turnos com horário e envia turno_id sem inserir em turnos',
+      (WidgetTester tester) async {
+    final inseridos = <Map<String, dynamic>>[];
+    final mockSupabase = _buildMockSupabase(
+      alunosCadastrados: [
+        {
+          'id': 'real-aluno-1',
+          'nome': 'Beatriz Mendes',
+          'cpf': '12345678901',
+          'email': 'beatriz@sci.uece.br',
+          'perfil': 'aluno',
+          'ativo': true,
+        },
+      ],
+      turnos: [
+        {
+          'id': 't-noite',
+          'tipo': 'noite',
+          'turnos_horarios': [
+            {'dia_semana': 1, 'hora_inicio': '19:00:00', 'hora_fim': '01:00:00'},
+            {'dia_semana': 2, 'hora_inicio': '19:00:00', 'hora_fim': '01:00:00'},
+            {'dia_semana': 3, 'hora_inicio': '19:00:00', 'hora_fim': '01:00:00'},
+            {'dia_semana': 4, 'hora_inicio': '19:00:00', 'hora_fim': '01:00:00'},
+            {'dia_semana': 5, 'hora_inicio': '19:00:00', 'hora_fim': '01:00:00'},
+          ],
+        },
+        {
+          'id': 't-sem-horario',
+          'tipo': 'tarde',
+          'turnos_horarios': <Map<String, dynamic>>[],
+        },
+      ],
+      insertedAlocacoes: inseridos,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          supabaseClientProvider.overrideWithValue(mockSupabase),
+        ],
+        child: const MaterialApp(
+          home: CampoDetalhesScreen(
+            campoId: 'campo-123',
+            campoNome: 'Hospital Geral de Teste',
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Alocar Aluno'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Noite · seg a sex · 19:00–01:00'), findsOneWidget);
+    expect(find.textContaining('Tarde'), findsNothing);
+    expect(find.textContaining('Integral'), findsNothing);
+
+    await tester.tap(find.text('Confirmar Alocação'));
+    await tester.pumpAndSettle();
+
+    expect(inseridos.length, equals(1));
+    expect(inseridos.first['turno_id'], equals('t-noite'));
+    expect(inseridos.first['aluno_id'], equals('real-aluno-1'));
+  });
+
+  testWidgets(
+      'Diálogo de alocação desabilita Confirmar quando campo não tem turno com horário',
+      (WidgetTester tester) async {
+    final mockSupabase = _buildMockSupabase(
+      alunosCadastrados: [
+        {
+          'id': 'real-aluno-1',
+          'nome': 'Beatriz Mendes',
+          'cpf': '12345678901',
+          'email': 'beatriz@sci.uece.br',
+          'perfil': 'aluno',
+          'ativo': true,
+        },
+      ],
+      turnos: [
+        {
+          'id': 't-vazio',
+          'tipo': 'manha',
+          'turnos_horarios': <Map<String, dynamic>>[],
+        },
+      ],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          supabaseClientProvider.overrideWithValue(mockSupabase),
+        ],
+        child: const MaterialApp(
+          home: CampoDetalhesScreen(
+            campoId: 'campo-123',
+            campoNome: 'Hospital Geral de Teste',
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Alocar Aluno'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'Este campo não tem turno com dias e horários. Edite o campo e cadastre os turnos antes de alocar.',
+      ),
+      findsOneWidget,
+    );
+
+    final btnFinder = find.widgetWithText(FilledButton, 'Confirmar Alocação');
+    final btn = tester.widget<FilledButton>(btnFinder);
+    expect(btn.onPressed, isNull);
   });
 }

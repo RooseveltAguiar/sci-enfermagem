@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -6,9 +7,69 @@ import 'package:sci_app/providers/frequencia_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class MockSupabaseClient extends Mock implements SupabaseClient {}
+class MockSupabaseQueryBuilder extends Mock implements SupabaseQueryBuilder {}
+class MockGoTrueClient extends Mock implements GoTrueClient {}
+class MockUser extends Mock implements User {}
 
 class MockPostgrestRpcBuilder extends Mock
     implements PostgrestFilterBuilder<dynamic> {}
+
+class FakeFreqFilterBuilder extends Fake
+    implements PostgrestFilterBuilder<List<Map<String, dynamic>>> {
+  final List<Map<String, dynamic>> _listValue;
+  final Map<String, dynamic>? _singleValue;
+
+  FakeFreqFilterBuilder({
+    this._listValue = const [],
+    this._singleValue,
+  });
+
+  @override
+  PostgrestFilterBuilder<List<Map<String, dynamic>>> eq(String column, Object value) => this;
+
+  @override
+  PostgrestFilterBuilder<List<Map<String, dynamic>>> isFilter(String column, Object? value) => this;
+
+  @override
+  PostgrestTransformBuilder<List<Map<String, dynamic>>> order(
+    String column, {
+    bool ascending = true,
+    bool nullsFirst = false,
+    String? referencedTable,
+  }) =>
+      this;
+
+  @override
+  PostgrestTransformBuilder<List<Map<String, dynamic>>> limit(
+    int count, {
+    String? referencedTable,
+  }) =>
+      this;
+
+  @override
+  PostgrestTransformBuilder<Map<String, dynamic>?> maybeSingle() =>
+      FakeFreqMaybeSingleBuilder(_singleValue);
+
+  @override
+  Future<R> then<R>(
+    FutureOr<R> Function(List<Map<String, dynamic>> value) onValue, {
+    Function? onError,
+  }) =>
+      Future.value(_listValue).then(onValue, onError: onError);
+}
+
+class FakeFreqMaybeSingleBuilder extends Fake
+    implements PostgrestTransformBuilder<Map<String, dynamic>?> {
+  final Map<String, dynamic>? _value;
+  FakeFreqMaybeSingleBuilder(this._value);
+
+  @override
+  Future<R> then<R>(
+    FutureOr<R> Function(Map<String, dynamic>? value) onValue, {
+    Function? onError,
+  }) =>
+      Future.value(_value).then(onValue, onError: onError);
+}
 
 void _stubAwaitRpc(MockPostgrestRpcBuilder builder, {dynamic value}) {
   when(() => builder.then<dynamic>(any(), onError: any(named: 'onError')))
@@ -199,6 +260,123 @@ void main() {
         freq.timestampSaidaServidor,
         equals('2026-12-23T04:15:30.000+00:00'),
       );
+    });
+  });
+
+  group('frequenciaHojeProvider e fn_jornada_aberta_aluno (Pacote 08)', () {
+    test(
+        'chama fn_jornada_aberta_aluno quando não há registro de hoje e devolve emCampo',
+        () async {
+      final mockSupabase = MockSupabaseClient();
+      final mockAuth = MockGoTrueClient();
+      final mockUser = MockUser();
+      final mockFreqBuilder = MockSupabaseQueryBuilder();
+      final mockRpcBuilder = MockPostgrestRpcBuilder();
+
+      when(() => mockUser.id).thenReturn('aluno-1');
+      when(() => mockAuth.currentUser).thenReturn(mockUser);
+      when(() => mockSupabase.auth).thenReturn(mockAuth);
+
+      var selectCount = 0;
+      when(() => mockSupabase.from('frequencias')).thenAnswer((_) => mockFreqBuilder);
+      when(() => mockFreqBuilder.select(any())).thenAnswer((_) {
+        selectCount++;
+        if (selectCount == 1) {
+          return FakeFreqFilterBuilder(listValue: const []);
+        }
+        return FakeFreqFilterBuilder(
+          singleValue: {
+            'id': 'freq-ontem-noite',
+            'aluno_id': 'aluno-1',
+            'data_registro': '2026-12-25',
+            'status': 'pendente_validacao',
+            'gps_disponivel': true,
+            'mock_location_detectado': false,
+            'timestamp_servidor': '2026-12-25T22:00:00.000+00:00',
+            'turnos': {'tipo': 'noite'},
+          },
+        );
+      });
+
+      when(() => mockSupabase.rpc('fn_jornada_aberta_aluno'))
+          .thenAnswer((_) => mockRpcBuilder);
+      _stubAwaitRpc(mockRpcBuilder, value: 'freq-ontem-noite');
+
+      final container = ProviderContainer(
+        overrides: [
+          supabaseClientProvider.overrideWithValue(mockSupabase),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final estado = await container.read(frequenciaHojeProvider.future);
+      expect(estado.status, equals(StatusJornada.emCampo));
+      expect(estado.frequenciaAtual?.id, equals('freq-ontem-noite'));
+      verify(() => mockSupabase.rpc('fn_jornada_aberta_aluno')).called(1);
+    });
+
+    test(
+        'consulta fn_jornada_aberta_aluno quando registro de hoje já está finalizado e retorna jornada aberta anterior',
+        () async {
+      final mockSupabase = MockSupabaseClient();
+      final mockAuth = MockGoTrueClient();
+      final mockUser = MockUser();
+      final mockFreqBuilder = MockSupabaseQueryBuilder();
+      final mockRpcBuilder = MockPostgrestRpcBuilder();
+
+      when(() => mockUser.id).thenReturn('aluno-1');
+      when(() => mockAuth.currentUser).thenReturn(mockUser);
+      when(() => mockSupabase.auth).thenReturn(mockAuth);
+
+      var selectCount = 0;
+      when(() => mockSupabase.from('frequencias')).thenAnswer((_) => mockFreqBuilder);
+      when(() => mockFreqBuilder.select(any())).thenAnswer((_) {
+        selectCount++;
+        if (selectCount == 1) {
+          return FakeFreqFilterBuilder(
+            listValue: [
+              {
+                'id': 'freq-hoje-fin',
+                'aluno_id': 'aluno-1',
+                'data_registro': '2026-12-26',
+                'status': 'pendente_validacao',
+                'gps_disponivel': true,
+                'mock_location_detectado': false,
+                'timestamp_servidor': '2026-12-26T10:00:00.000+00:00',
+                'timestamp_saida_servidor': '2026-12-26T16:00:00.000+00:00',
+              },
+            ],
+          );
+        }
+        return FakeFreqFilterBuilder(
+          singleValue: {
+            'id': 'freq-noite-aberta',
+            'aluno_id': 'aluno-1',
+            'data_registro': '2026-12-25',
+            'status': 'pendente_validacao',
+            'gps_disponivel': true,
+            'mock_location_detectado': false,
+            'timestamp_servidor': '2026-12-25T22:00:00.000+00:00',
+            'turnos': {'tipo': 'noite'},
+          },
+        );
+      });
+
+      when(() => mockSupabase.rpc('fn_jornada_aberta_aluno'))
+          .thenAnswer((_) => mockRpcBuilder);
+      _stubAwaitRpc(mockRpcBuilder, value: 'freq-noite-aberta');
+
+      final container = ProviderContainer(
+        overrides: [
+          supabaseClientProvider.overrideWithValue(mockSupabase),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final estado = await container.read(frequenciaHojeProvider.future);
+      expect(estado.status, equals(StatusJornada.emCampo));
+      expect(estado.frequenciaAtual?.id, equals('freq-noite-aberta'));
+      verify(() => mockSupabase.rpc('fn_jornada_aberta_aluno')).called(1);
     });
   });
 }
