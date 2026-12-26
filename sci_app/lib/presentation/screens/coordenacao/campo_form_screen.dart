@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/utils/location_service.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/campos_provider.dart';
@@ -332,8 +333,16 @@ class _CampoFormScreenState extends ConsumerState<CampoFormScreen> {
               .toSet();
           final turnosRemovidosIds =
               _turnosOriginaisIds.difference(turnosAtuaisIds);
+          final turnosSemDiasPersistidos = _turnos
+              .where((t) =>
+                  t.id != null &&
+                  t.id!.isNotEmpty &&
+                  !t.horarios.any((h) => h.ativo))
+              .toList();
 
-          if (widget.modo == 'editar' && turnosRemovidosIds.isNotEmpty) {
+          if (widget.modo == 'editar' &&
+              (turnosRemovidosIds.isNotEmpty ||
+                  turnosSemDiasPersistidos.isNotEmpty)) {
             final agoraFortaleza =
                 DateTime.now().toUtc().subtract(const Duration(hours: 3));
             final hojeStr = '${agoraFortaleza.year.toString().padLeft(4, '0')}-'
@@ -355,6 +364,30 @@ class _CampoFormScreenState extends ConsumerState<CampoFormScreen> {
                     const SnackBar(
                       content: Text(
                         'Este turno tem alunos alocados. Desaloque ou realoque os alunos antes de remover o turno.',
+                      ),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                }
+                return;
+              }
+            }
+
+            for (final t in turnosSemDiasPersistidos) {
+              final alocVigentes = await supabase
+                  .from('alocacoes_alunos')
+                  .select('id')
+                  .eq('turno_id', t.id!)
+                  .isFilter('deleted_at', null)
+                  .or('data_fim.is.null,data_fim.gte.$hojeStr')
+                  .limit(1);
+
+              if ((alocVigentes as List).isNotEmpty) {
+                if (mounted) {
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'O turno ${t.nomeExibicao} tem alunos alocados e precisa de pelo menos um dia marcado. Desaloque ou realoque os alunos antes.',
                       ),
                       backgroundColor: Colors.red,
                     ),
@@ -425,7 +458,8 @@ class _CampoFormScreenState extends ConsumerState<CampoFormScreen> {
             final tRes = await supabase.from('turnos').upsert(turnoPayload).select('id').single();
             final turnoIdSalvo = tRes['id'].toString();
 
-            for (final h in t.horarios) {
+            // 1º: grava os dias marcados (insert/update)
+            for (final h in t.horarios.where((h) => h.ativo)) {
               final diaSemanaDb = h.diaNumero % 7;
               final atravessaMeiaNoite =
                   (h.horaFim.hour * 60 + h.horaFim.minute) <= (h.horaInicio.hour * 60 + h.horaInicio.minute);
@@ -438,25 +472,37 @@ class _CampoFormScreenState extends ConsumerState<CampoFormScreen> {
                   .isFilter('deleted_at', null)
                   .maybeSingle();
 
-              if (h.ativo) {
-                if (existente != null) {
-                  await supabase.from('turnos_horarios').update({
-                    'hora_inicio': _formatTimeOfDay(h.horaInicio),
-                    'hora_fim': _formatTimeOfDay(h.horaFim),
-                    'atravessa_meia_noite': atravessaMeiaNoite,
-                    'updated_by': currentUserId,
-                  }).eq('id', existente['id']);
-                } else {
-                  await supabase.from('turnos_horarios').insert({
-                    'turno_id': turnoIdSalvo,
-                    'dia_semana': diaSemanaDb,
-                    'hora_inicio': _formatTimeOfDay(h.horaInicio),
-                    'hora_fim': _formatTimeOfDay(h.horaFim),
-                    'atravessa_meia_noite': atravessaMeiaNoite,
-                    'created_by': currentUserId,
-                  });
-                }
-              } else if (existente != null) {
+              if (existente != null) {
+                await supabase.from('turnos_horarios').update({
+                  'hora_inicio': _formatTimeOfDay(h.horaInicio),
+                  'hora_fim': _formatTimeOfDay(h.horaFim),
+                  'atravessa_meia_noite': atravessaMeiaNoite,
+                  'updated_by': currentUserId,
+                }).eq('id', existente['id']);
+              } else {
+                await supabase.from('turnos_horarios').insert({
+                  'turno_id': turnoIdSalvo,
+                  'dia_semana': diaSemanaDb,
+                  'hora_inicio': _formatTimeOfDay(h.horaInicio),
+                  'hora_fim': _formatTimeOfDay(h.horaFim),
+                  'atravessa_meia_noite': atravessaMeiaNoite,
+                  'created_by': currentUserId,
+                });
+              }
+            }
+
+            // 2º: soft delete dos dias desmarcados (evita esbarrar no trigger de último dia ao trocar dias)
+            for (final h in t.horarios.where((h) => !h.ativo)) {
+              final diaSemanaDb = h.diaNumero % 7;
+              final existente = await supabase
+                  .from('turnos_horarios')
+                  .select('id')
+                  .eq('turno_id', turnoIdSalvo)
+                  .eq('dia_semana', diaSemanaDb)
+                  .isFilter('deleted_at', null)
+                  .maybeSingle();
+
+              if (existente != null) {
                 await supabase.from('turnos_horarios').update({
                   'deleted_at': DateTime.now().toUtc().toIso8601String(),
                   'updated_by': currentUserId,
@@ -493,11 +539,29 @@ class _CampoFormScreenState extends ConsumerState<CampoFormScreen> {
               context.go('/coordenacao/campos');
             }
           }
-        } catch (e) {
-          // EXIBE O ERRO REAL EM VERMELHO E NAO RETORNA SUCESSO FALSO
+        } on PostgrestException catch (e) {
+          final msg = e.message.replaceFirst(RegExp(r'^SCI:\s*'), '').trim();
           if (mounted) {
             messenger.showSnackBar(
-              SnackBar(content: Text('Erro ao salvar campo de estágio: $e'), backgroundColor: Colors.red),
+              SnackBar(
+                content: Text('Erro ao salvar campo de estágio: ${msg.isNotEmpty ? msg : e.message}'),
+                backgroundColor: Colors.red,
+              ),
+            );
+          }
+        } catch (e) {
+          // EXIBE O ERRO REAL EM VERMELHO E NAO RETORNA SUCESSO FALSO
+          final msg = e
+              .toString()
+              .replaceFirst(RegExp(r'^Exception:\s*'), '')
+              .replaceFirst(RegExp(r'^SCI:\s*'), '')
+              .trim();
+          if (mounted) {
+            messenger.showSnackBar(
+              SnackBar(
+                content: Text('Erro ao salvar campo de estágio: $msg'),
+                backgroundColor: Colors.red,
+              ),
             );
           }
         }
